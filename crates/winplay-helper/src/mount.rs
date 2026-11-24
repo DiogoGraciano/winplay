@@ -12,6 +12,9 @@ use winplay_proto::{MARKER_FILE, Marker, Role, paths};
 use crate::{Ctx, IoContext, RegistryStore, Result, refuse};
 
 pub(crate) fn listing(ctx: &Ctx<'_>) -> Result<Listing> {
+    // Depois de mexer na tabela, o udev reprocessa o disco; enquanto isso o lsblk
+    // mostra partições sem PARTUUID. Espera ele terminar antes de ler.
+    let _ = ctx.exec.run(&Cmd::probe("udevadm", ["settle"]));
     let out = ctx.exec.run_ok(&lsblk::command())?;
     Listing::parse(&out)
         .map_err(|e| crate::HelperError::Refused(format!("saída do lsblk inválida: {e}")))

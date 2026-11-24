@@ -109,7 +109,21 @@ pub(crate) fn partition(
     store.save(&reg)?;
 
     for cmd in phase2::phase2(&req.disk.by_id, &req.layout) {
+        if cmd.program == "partx" {
+            // Num disco livre, o próprio sgdisk faz o kernel reler a tabela, e o
+            // partx --add falha porque a partição já existe. Num disco em uso, o
+            // partx é o que registra. Em qualquer caso, a espera pelo
+            // /dev/disk/by-partuuid logo abaixo confere que cada partição existe.
+            let _ = ctx.exec.run(&cmd);
+            continue;
+        }
         ctx.exec.run_ok(&cmd)?;
+        if cmd.program == "udevadm" {
+            // Antes de formatar: toda partição nova precisa estar no kernel.
+            for p in &req.layout.new_partitions {
+                wait_for(ctx, &p.partuuid)?;
+            }
+        }
     }
 
     for p in reg
@@ -416,7 +430,8 @@ pub(crate) fn delete_partition(
         "sgdisk",
         [format!("--delete={n}"), reg.disk.by_id.clone()],
     ))?;
-    ctx.exec.run_ok(&Cmd::mutate(
+    // Num disco livre o sgdisk já fez o kernel reler a tabela e o partx falha.
+    let _ = ctx.exec.run(&Cmd::mutate(
         "partx",
         [
             "--delete".to_string(),
@@ -424,7 +439,7 @@ pub(crate) fn delete_partition(
             n,
             reg.disk.by_id.clone(),
         ],
-    ))?;
+    ));
     reg.partitions.retain(|p| p.role != role);
     if role == Role::Esp {
         reg.esp = None;

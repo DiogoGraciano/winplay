@@ -126,11 +126,11 @@ fn partition_and_uninstall_on_a_loop_device_touch_nothing_else() {
         .set_len(DISK_GIB << 30)
         .unwrap();
 
-    // Um "Linux" ocupando os primeiros 10 GiB, com dados.
+    // Um "Linux" ocupando o primeiro GiB, com dados.
     sh(
         "sgdisk",
         &[
-            "--new=1:2048:+10G",
+            "--new=1:2048:+1G",
             "--typecode=1:8300",
             image.to_str().unwrap(),
         ],
@@ -150,7 +150,7 @@ fn partition_and_uninstall_on_a_loop_device_touch_nothing_else() {
     sh("mount", &[&linux, mnt.to_str().unwrap()]);
     fs::write(mnt.join("dados.txt"), "nao pode mudar").unwrap();
     sh("umount", &[mnt.to_str().unwrap()]);
-    let linux_region = (1u64 << 20, 10u64 << 30);
+    let linux_region = (1u64 << 20, 1u64 << 30);
     let before = hash_region(&image, linux_region.0, linux_region.1);
 
     // Plano de verdade do core, com o disco de loop.
