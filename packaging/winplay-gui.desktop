@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=winplay
+GenericName=Windows para jogos
+Comment=Instala e abre um Windows enxuto para jogos, a partir do Linux
+Exec=winplay-gui
+Icon=winplay
+Terminal=false
+Categories=Game;System;
+Keywords=windows;jogos;dual boot;

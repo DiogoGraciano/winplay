@@ -5,6 +5,7 @@ members = [
     "crates/winplay-core",
     "crates/winplay-cli",
     "crates/winplay-helper",
+    "crates/winplay-gui",
 ]
 
 [workspace.package]
@@ -17,7 +18,14 @@ publish = false
 winplay-proto = { path = "crates/winplay-proto" }
 winplay-core = { path = "crates/winplay-core" }
 anyhow = "1.0.100"
+async-channel = "2.5"
 clap = { version = "4.6", features = ["derive"] }
+# O gpui-component 0.11 usa o `gpui-pre` (mesma lib `gpui`, outro pacote); misturar com o
+# `gpui` 0.2.2 do crates.io dá dois conjuntos de tipos incompatíveis.
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui-component = "=0.11.0"
+gpui-kit-assets = "=0.11.0"
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "wayland", "x11"] }
 insta = "1.49"
 minijinja = "3.1"
 regex = "1.13"
