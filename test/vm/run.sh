@@ -114,13 +114,15 @@ ntfscp -q "$DIR/part-games.img" "$(marker games "$U_GAMES")" winplay.marker
 # --- Disco GPT com os PARTUUIDs dos marcadores
 log "montando o disco virtual ($((DISK_MB / 1024)) GiB, esparso)"
 truncate -s "${DISK_MB}M" "$DIR/disk.img"
-sgdisk -q --clear \
+sgdisk --clear \
     -n 1:$S_SETUP:+${SETUP_MB}M -t 1:0700 -u 1:"$U_SETUP" -c 1:WPSETUP \
     -n 2:$S_ESP:+${ESP_MB}M -t 2:EF00 -u 2:"$U_ESP" -c 2:ESP \
     -n 3:$S_MSR:+${MSR_MB}M -t 3:0C01 -u 3:"$U_MSR" -c 3:MSR \
     -n 4:$S_TARGET:+${TARGET_MB}M -t 4:0700 -u 4:"$U_TARGET" -c 4:GAMEWIN \
     -n 5:$S_GAMES:+${GAMES_MB}M -t 5:0700 -u 5:"$U_GAMES" -c 5:GAMES \
-    "$DIR/disk.img"
+    "$DIR/disk.img" >/dev/null
+# O sgdisk já saiu com código 0 sem gravar nada (com -q); confere a tabela.
+[ "$(sgdisk -p "$DIR/disk.img" | grep -cE '^ +[0-9]+ ')" = 5 ] || { echo "a tabela GPT não foi gravada" >&2; exit 1; }
 for p in setup:$S_SETUP esp:$S_ESP target:$S_TARGET games:$S_GAMES; do
     dd if="$DIR/part-${p%%:*}.img" of="$DIR/disk.img" bs=4M seek=$((${p##*:} * 512)) \
         oflag=seek_bytes conv=notrunc,sparse status=none

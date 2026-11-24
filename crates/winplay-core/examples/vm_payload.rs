@@ -62,6 +62,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         &secrets,
         &payload,
     )?;
+    if std::env::var_os("WINPLAY_VM_DEBUG").is_some() {
+        // O deploy.cmd mostra o log e não reinicia em caso de erro.
+        std::fs::write(payload.join("winplay/debug"), "1")?;
+    }
 
     let env = Env {
         exec: &SystemExecutor,

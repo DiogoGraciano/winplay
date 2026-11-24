@@ -45,8 +45,10 @@ if not defined ID call :die "install_id.txt vazio"
 for /f "tokens=1" %%a in ("%ID%") do set "ID=%%a"
 if "%ID:~35,1%"=="" call :die "install_id invalido, curto demais"
 if not "%ID:~36,1%"=="" call :die "install_id invalido, longo demais"
-echo %ID%| findstr /r /x "[0-9a-f]*-[0-9a-f]*-[0-9a-f]*-[0-9a-f]*-[0-9a-f]*" >nul 2>&1
-if not "%ERRORLEVEL%"=="0" call :die "install_id com caracteres invalidos"
+rem O WinPE nao tem findstr: remove os caracteres validos e ve se sobra algo.
+set "CHK=%ID%"
+for %%c in (0 1 2 3 4 5 6 7 8 9 a b c d e f -) do call set "CHK=%%CHK:%%c=%%"
+if defined CHK call :die "install_id com caracteres invalidos"
 
 set "TEMGAMES="
 set /p TEMGAMES=<"%WP%\tem_games.txt"
@@ -55,10 +57,7 @@ for /f "tokens=1" %%a in ("%TEMGAMES%") do set "TEMGAMES=%%a"
 if not "%TEMGAMES%"=="0" if not "%TEMGAMES%"=="1" call :die "tem_games.txt invalido"
 call :log "install_id lido; tem_games=%TEMGAMES%"
 
-rem Arquivos de padroes para o findstr (evita problemas de aspas na linha de comando)
 if not exist "%TMPD%" mkdir "%TMPD%" >nul 2>&1
->"%TMPD%\pat_id.txt" echo "install_id":"%ID%"
-for %%r in (target setup esp games) do >"%TMPD%\pat_%%r.txt" echo "role":"%%r"
 
 rem --- Passo 1: drivers no proprio WinPE --------------------------------------
 if exist "%WP%\drivers\" for /r "%WP%\drivers" %%i in (*.inf) do call :load_driver "%%i"
@@ -195,7 +194,8 @@ if not defined TMPL (
 set "CUR=%TMPL%"
 call :check_marker %CUR%
 if defined ROLE call :record_role
-mountvol %CUR%: /D >nul 2>&1
+rem So desmonta o que este script montou; letras que o WinPE deu ficam.
+if defined TMPNEW mountvol %CUR%: /D >nul 2>&1
 goto :eof
 
 :record_role
@@ -204,10 +204,26 @@ set "VOL_%ROLE%=%VOL%"
 call :log "volume com marcador desta instalacao: papel %ROLE%"
 goto :eof
 
-rem Monta o volume %1 numa letra livre. Saida: TMPL (vazio se falhou).
+rem Da uma letra ao volume %1. Saida: TMPL (vazio se falhou) e TMPNEW=1 se a
+rem letra foi dada aqui. O Windows so permite uma letra por volume: se o WinPE ja
+rem deu uma, usa essa.
 :mount_temp
 set "TMPL="
+set "TMPNEW="
+call :find_letter "%~1"
+if defined TMPL goto :eof
 for %%L in (Z Y V U T S R Q P O N M L K J I H) do if not defined TMPL if not exist %%L:\ call :try_mount %%L "%~1"
+if defined TMPL set "TMPNEW=1"
+goto :eof
+
+rem Procura a letra que o volume %1 ja tem. "mountvol C:\ /L" imprime so o nome do
+rem volume (\\?\Volume{...}\), sem texto traduzido. Saida: TMPL.
+:find_letter
+for %%L in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if not defined TMPL if exist %%L:\ call :letter_is %%L "%~1"
+goto :eof
+
+:letter_is
+for /f "usebackq tokens=1" %%v in (`mountvol %1:\ /L 2^>nul`) do if /i "%%v"=="%~2" set "TMPL=%1"
 goto :eof
 
 :try_mount
@@ -216,17 +232,27 @@ if "%ERRORLEVEL%"=="0" set "TMPL=%1"
 goto :eof
 
 rem Define ROLE com o papel do marcador do volume %1 (letra), se for desta instalacao.
+rem O WinPE nao tem findstr: o marcador (uma linha de JSON) vai para uma variavel e
+rem o teste de "contem" e feito por substituicao, com expansao atrasada para as
+rem aspas do JSON nao quebrarem o if.
 :check_marker
 set "ROLE="
+set "MK="
 if not exist "%~1:\winplay.marker" goto :eof
-findstr /m /l /g:%TMPD%\pat_id.txt "%~1:\winplay.marker" >nul 2>&1
-if not "%ERRORLEVEL%"=="0" goto :eof
-for %%r in (target setup esp games) do call :match_role %~1 %%r
-goto :eof
-
-:match_role
-findstr /m /l /g:%TMPD%\pat_%2.txt "%1:\winplay.marker" >nul 2>&1
-if "%ERRORLEVEL%"=="0" set "ROLE=%2"
+set /p MK=<"%~1:\winplay.marker"
+if not defined MK goto :eof
+setlocal EnableDelayedExpansion
+set "R="
+set "T=!MK:"install_id":"%ID%"=!"
+if "!T!"=="!MK!" (
+    endlocal
+    goto :eof
+)
+for %%r in (target setup esp games) do (
+    set "T=!MK:"role":"%%r"=!"
+    if not "!T!"=="!MK!" set "R=%%r"
+)
+endlocal & set "ROLE=%R%"
 goto :eof
 
 rem %1 letra, %2 papel esperado, %3 mensagem de erro
@@ -235,14 +261,16 @@ call :check_marker %~1
 if /i not "%ROLE%"=="%~2" call :die "%~3"
 goto :eof
 
-rem O alvo recebe a letra W:. Se W: ja estiver em uso, so serve se for o proprio alvo.
+rem O alvo recebe a letra W:. Se o WinPE ja deu outra letra a ele, essa sai antes.
 :mount_target
-if exist W:\ (
-    call :expect_role W target "a letra W: esta em uso por outro volume"
-    goto :eof
-)
+set "TMPL="
+call :find_letter "%VOL_target%"
+if /i "%TMPL%"=="W" goto :target_ok
+if defined TMPL mountvol %TMPL%: /D >>"%LOG%" 2>&1
+if exist W:\ call :die "a letra W: esta em uso por outro volume"
 mountvol W: %VOL_target% >>"%LOG%" 2>&1
 if not "%ERRORLEVEL%"=="0" call :die "falha ao montar o volume alvo em W:"
+:target_ok
 call :expect_role W target "marcador do volume alvo nao confere"
 goto :eof
 
@@ -302,6 +330,12 @@ rem Tratador de erro: nunca retorna. %1 = mensagem curta (ASCII, sem aspas).
 :die
 set "ERRMSG=%~1"
 call :log "ERRO: %ERRMSG%"
+rem Modo de depuracao (so no teste em VM): mostra o log e nao reinicia.
+if exist "%WP%\debug" (
+    type "%LOG%"
+    echo winplay: modo de depuracao, sem reiniciar.
+    cmd /k
+)
 if defined REGLOADED reg unload HKLM\WPSYS >nul 2>&1
 call :write_status erro "%ERRMSG%"
 if "%BCDBOOT_DONE%"=="1" (
