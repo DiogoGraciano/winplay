@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Ações dos helpers do winplay (spec, seção 11). -->
+<policyconfig>
+  <vendor>winplay</vendor>
+
+  <action id="org.winplay.helper">
+    <description>Particionar e configurar o boot para o Windows do winplay</description>
+    <description xml:lang="pt_BR">Particionar e configurar o boot para o Windows do winplay</description>
+    <message>O winplay precisa de permissão de administrador para mexer em partições e no boot UEFI</message>
+    <message xml:lang="pt_BR">O winplay precisa de permissão de administrador para mexer em partições e no boot UEFI</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <!-- A senha vale por alguns minutos para as chamadas seguintes da mesma instalação. -->
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/winplay/winplay-helper</annotate>
+  </action>
+
+  <action id="org.winplay.session">
+    <description>Reiniciar no Windows do winplay</description>
+    <description xml:lang="pt_BR">Reiniciar no Windows do winplay</description>
+    <message>O winplay precisa agendar o boot no Windows</message>
+    <message xml:lang="pt_BR">O winplay precisa agendar o boot no Windows</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <!-- O comando "winplay doctor, com fix", instala uma regra que libera sem senha para o usuário. -->
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/winplay/winplay-helper-session</annotate>
+  </action>
+</policyconfig>

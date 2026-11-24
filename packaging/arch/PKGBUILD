@@ -1,0 +1,30 @@
+# Pacote para Arch Linux e derivados (AUR). Flatpak não é suportado: os helpers
+# precisam estar em /usr/lib/winplay como root, e as ações polkit no sistema.
+pkgname=winplay
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Instala, a partir do Linux, um Windows enxuto para jogos e abre jogos nele com um comando"
+arch=('x86_64')
+url="https://github.com/winplay/winplay"
+license=('unknown')
+depends=('util-linux' 'gptfdisk' 'ntfs-3g' 'dosfstools' 'wimlib' 'efibootmgr' 'polkit' 'udisks2' '7zip' 'systemd')
+makedepends=('cargo')
+optdepends=('steamcmd: baixar jogos pelo Linux (winplay sync)'
+            'vulkan-driver: interface gráfica (winplay-gui)')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "$srcdir/$pkgname-$pkgver"
+    cargo build --release --locked
+}
+
+check() {
+    cd "$srcdir/$pkgname-$pkgver"
+    cargo test --release --locked
+}
+
+package() {
+    cd "$srcdir/$pkgname-$pkgver"
+    DESTDIR="$pkgdir" PREFIX=/usr packaging/install.sh
+}
