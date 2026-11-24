@@ -1,0 +1,31 @@
+[package]
+name = "winplay-helper"
+description = "Helpers privilegiados do winplay: só operações fechadas, revalidadas contra o registro de root"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "winplay-helper"
+path = "src/bin/helper.rs"
+
+[[bin]]
+name = "winplay-helper-session"
+path = "src/bin/session.rs"
+
+[dependencies]
+winplay-proto.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+winplay-core.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

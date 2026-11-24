@@ -5,6 +5,7 @@
 
 pub mod efi;
 pub mod exec;
+pub mod helper;
 pub mod layout;
 pub mod lsblk;
 pub mod marker;

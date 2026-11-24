@@ -4,9 +4,11 @@
 //! confere o label e o tamanho digitados contra o plano. Assim nenhum frontend
 //! consegue pular a confirmação.
 
+use uuid::Uuid;
 use winplay_proto::ByteSize;
+use winplay_proto::helper::{DiskCheck, PartitionCheck, PartitionRequest};
 
-use super::Plan;
+use super::{EspPlan, Plan};
 use crate::Severity;
 
 #[derive(Debug)]
@@ -17,6 +19,42 @@ pub struct ConfirmedPlan {
 impl ConfirmedPlan {
     pub fn plan(&self) -> &Plan {
         &self.plan
+    }
+
+    /// Pedido de particionamento para o helper. Só existe a partir de um plano
+    /// confirmado; o helper relê o disco e confere tudo de novo.
+    pub fn partition_request(&self) -> Option<PartitionRequest> {
+        let plan = &self.plan;
+        let disk = plan.disk.as_ref()?;
+        let existing_esp = match &plan.esp {
+            Some(EspPlan::Existente {
+                partuuid: Some(p), ..
+            }) => Some(Uuid::parse_str(p).ok()?),
+            _ => None,
+        };
+        Some(PartitionRequest {
+            install_id: plan.install_id,
+            disk: DiskCheck {
+                by_id: disk.by_id.clone(),
+                model: disk.model.clone(),
+                serial: disk.serial.clone(),
+                size: disk.size.bytes(),
+                ptuuid: disk.ptuuid.clone(),
+                partitions: disk
+                    .partitions
+                    .iter()
+                    .map(|p| PartitionCheck {
+                        number: p.number.unwrap_or(0),
+                        partuuid: p.partuuid.clone(),
+                        start: p.start,
+                        size: p.size.bytes(),
+                    })
+                    .collect(),
+            },
+            layout: plan.layout.clone()?,
+            existing_esp,
+            share_esp_with_windows: plan.options.share_esp_with_windows,
+        })
     }
 }
 

@@ -9,6 +9,7 @@ pub mod config;
 pub mod disk;
 pub mod doctor;
 pub mod exec;
+pub mod helper;
 pub mod issue;
 pub mod plan;
 pub mod stage;
