@@ -10,9 +10,13 @@ pub mod disk;
 pub mod doctor;
 pub mod exec;
 pub mod helper;
+pub mod install;
 pub mod issue;
 pub mod plan;
+pub mod render;
+pub mod session;
 pub mod stage;
+pub mod state;
 
 pub use issue::{Issue, Severity};
 

@@ -49,6 +49,9 @@ pub struct PartitionRequest {
     pub layout: DiskLayout,
     /// ESP existente que recebe um marcador com `criado_por_winplay: false`.
     pub existing_esp: Option<Uuid>,
+    /// Partição NTFS existente usada como biblioteca (`biblioteca.particao`).
+    #[serde(default)]
+    pub existing_games: Option<Uuid>,
     /// Aceita ESP existente que já tem `\EFI\Microsoft\Boot\BCD`.
     pub share_esp_with_windows: bool,
 }
@@ -88,6 +91,15 @@ pub enum Request {
     },
     RemoveEntry {
         install_id: Uuid,
+        /// Também apaga a entrada do Windows desta instalação (`uninstall`).
+        #[serde(default)]
+        windows: bool,
+    },
+    /// Grava `winplay/session.json` no canal (GAMES, ou GAMEWIN sem GAMES) e
+    /// desmonta. É a única escrita que o helper de sessão faz (spec, seção 9).
+    WriteSession {
+        install_id: Uuid,
+        session: SessionFile,
     },
     Bootnext {
         install_id: Uuid,
@@ -122,6 +134,7 @@ impl Request {
             Request::EspRestore { .. } => "esp-restore",
             Request::EfiEntry { .. } => "efi-entry",
             Request::RemoveEntry { .. } => "remove-entry",
+            Request::WriteSession { .. } => "write-session",
             Request::Bootnext { .. } => "bootnext",
             Request::Bootorder { .. } => "bootorder",
             Request::DeletePartition { .. } => "delete-partition",
@@ -139,7 +152,57 @@ impl Request {
                 target: BootTarget::Windows,
                 ..
             } | Request::Umount { .. }
+                | Request::WriteSession { .. }
         )
+    }
+}
+
+/// Conteúdo do `session.json` que o `launcher.ps1` lê (spec, seção 8.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionFile {
+    pub jogo: String,
+    pub steam_id: u32,
+    pub processo: String,
+    /// UTC, RFC 3339 (`2026-11-23T20:00:00Z`).
+    pub criado_em: String,
+}
+
+impl SessionFile {
+    /// Validação estrita: o helper de sessão roda como root sem senha.
+    pub fn validate(&self) -> Result<(), String> {
+        let slug = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+        };
+        let process = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 128
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_. ".contains(&b))
+        };
+        let date = self.criado_em.len() == 20
+            && self.criado_em.ends_with('Z')
+            && self.criado_em.as_bytes()[10] == b'T'
+            && self
+                .criado_em
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b"-:TZ".contains(&b));
+        if !slug(&self.jogo) {
+            return Err(format!("nome de jogo inválido: `{}`", self.jogo));
+        }
+        if self.steam_id == 0 {
+            return Err("steam_id inválido".into());
+        }
+        if !process(&self.processo) {
+            return Err(format!("processo inválido: `{}`", self.processo));
+        }
+        if !date {
+            return Err(format!("criado_em inválido: `{}`", self.criado_em));
+        }
+        Ok(())
     }
 }
 
@@ -200,6 +263,10 @@ pub struct RegisteredPartition {
     /// `false` para partição que já existia (ESP existente, GAMEWIN reaproveitada
     /// continua `true` porque foi formatada pelo winplay).
     pub created: bool,
+    /// Disco da partição, quando não é o disco alvo (biblioteca existente noutro
+    /// disco). Só o modelo e o serial são conferidos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_disk: Option<DiskRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,5 +323,41 @@ mod tests {
             .allowed_without_password()
         );
         assert!(!Request::EspRestore { install_id: id }.allowed_without_password());
+    }
+
+    #[test]
+    fn session_file_is_strictly_validated() {
+        let ok = SessionFile {
+            jogo: "pubg".into(),
+            steam_id: 578080,
+            processo: "TslGame".into(),
+            criado_em: "2026-11-23T20:00:00Z".into(),
+        };
+        assert!(ok.validate().is_ok());
+        assert!(
+            SessionFile {
+                jogo: "../x".into(),
+                ..ok.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            SessionFile {
+                processo: "a\\b".into(),
+                ..ok.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            SessionFile {
+                criado_em: "ontem".into(),
+                ..ok.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(SessionFile { steam_id: 0, ..ok }.validate().is_err());
     }
 }

@@ -58,6 +58,11 @@ pub(crate) fn partition(
         None => None,
     };
 
+    let existing_games = match req.existing_games {
+        Some(partuuid) => Some(inspect_existing_games(&listing, partuuid)?),
+        None => None,
+    };
+
     let mut partitions: Vec<RegisteredPartition> = req
         .layout
         .new_partitions
@@ -67,14 +72,19 @@ pub(crate) fn partition(
             partuuid: p.partuuid,
             number: p.number,
             created: true,
+            other_disk: None,
         })
         .collect();
+    if let Some(g) = &existing_games {
+        partitions.push(g.clone());
+    }
     if let Some(r) = &req.layout.reused_target {
         partitions.push(RegisteredPartition {
             role: Role::Target,
             partuuid: r.partuuid,
             number: r.number,
             created: true,
+            other_disk: None,
         });
     }
     let esp = match (req.layout.partition(Role::Esp), &existing_esp) {
@@ -107,7 +117,11 @@ pub(crate) fn partition(
         ctx.exec.run_ok(&cmd)?;
     }
 
-    for p in reg.partitions.iter().filter(|p| p.role.has_marker()) {
+    for p in reg
+        .partitions
+        .iter()
+        .filter(|p| p.role.has_marker() && p.created)
+    {
         wait_for(ctx, &p.partuuid)?;
         let target = mount::mountpoint(ctx, req.install_id, p.role);
         let device = paths::partuuid_path(&p.partuuid);
@@ -118,6 +132,14 @@ pub(crate) fn partition(
     }
     if let Some(e) = existing_esp {
         e.write_marker(ctx, req.install_id)?;
+    }
+    if let Some(g) = existing_games {
+        let target = mount::mountpoint(ctx, req.install_id, Role::Games);
+        let device = paths::partuuid_path(&g.partuuid);
+        mount_device(ctx, &device, Role::Games, &target, None, false)?;
+        let written = write_marker(&target, req.install_id, Role::Games, g.partuuid, false);
+        umount_path(ctx, &target)?;
+        written?;
     }
     Ok(PartitionResult {
         created: reg.partitions.clone(),
@@ -227,6 +249,40 @@ fn verify_layout(disk: &BlockDevice, listing: &Listing, layout: &DiskLayout) -> 
         }
     }
     Ok(())
+}
+
+/// Biblioteca existente: precisa ser NTFS, livre e não pode ser ESP/MSR.
+fn inspect_existing_games(listing: &Listing, partuuid: Uuid) -> Result<RegisteredPartition> {
+    let Some(part) = listing.find_partuuid(&partuuid.to_string()) else {
+        return refuse(format!("a biblioteca {partuuid} não existe"));
+    };
+    if part.fstype.as_deref() != Some("ntfs") {
+        return refuse(format!("a biblioteca {} não é NTFS", part.path));
+    }
+    if let Some(u) = usage::in_use(part, listing).first() {
+        return refuse(format!(
+            "a biblioteca {} está em uso ({}); desmonte antes",
+            part.path, u.reason
+        ));
+    }
+    if part.is_type(ESP_TYPE.guid) || part.is_type(MSR_TYPE.guid) {
+        return refuse(format!("{} é uma ESP ou MSR", part.path));
+    }
+    let Some(number) = part.partn else {
+        return refuse(format!("{} não tem número de partição", part.path));
+    };
+    let disk = listing.parent_disk(&part.path);
+    Ok(RegisteredPartition {
+        role: Role::Games,
+        partuuid,
+        number,
+        created: false,
+        other_disk: disk.map(|d| DiskRecord {
+            by_id: d.path.clone(),
+            model: d.model.clone(),
+            serial: d.serial.clone(),
+        }),
+    })
 }
 
 struct ExistingEsp {

@@ -131,8 +131,18 @@ fn dispatch(
             serde_json::Value::Null
         }
         R::EfiEntry { install_id } => json(&boot::efi_entry(ctx, &store, *install_id)?),
-        R::RemoveEntry { install_id } => {
-            boot::remove_entry(ctx, &store, *install_id)?;
+        R::RemoveEntry {
+            install_id,
+            windows,
+        } => {
+            boot::remove_entry(ctx, &store, *install_id, *windows)?;
+            serde_json::Value::Null
+        }
+        R::WriteSession {
+            install_id,
+            session,
+        } => {
+            mount::write_session(ctx, &store, *install_id, session)?;
             serde_json::Value::Null
         }
         R::Bootnext { install_id, target } => {

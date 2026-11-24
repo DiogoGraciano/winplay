@@ -108,8 +108,22 @@ pub(crate) fn efi_entry(ctx: &Ctx<'_>, store: &RegistryStore, id: Uuid) -> Resul
     })
 }
 
-pub(crate) fn remove_entry(ctx: &Ctx<'_>, store: &RegistryStore, id: Uuid) -> Result<()> {
+pub(crate) fn remove_entry(
+    ctx: &Ctx<'_>,
+    store: &RegistryStore,
+    id: Uuid,
+    windows: bool,
+) -> Result<()> {
     let mut reg = store.load(id)?;
+    if windows {
+        let state = boot_state(ctx, true)?;
+        if let Ok(n) = windows_entry(&reg, &state) {
+            ctx.exec.run_ok(&Cmd::mutate(
+                "efibootmgr",
+                ["--delete-bootnum".to_string(), "--bootnum".into(), hex4(n)],
+            ))?;
+        }
+    }
     let Some(entry) = reg.setup_entry else {
         return Ok(());
     };
@@ -254,7 +268,8 @@ pub(crate) fn esp_restore(ctx: &Ctx<'_>, store: &RegistryStore, id: Uuid) -> Res
         return Ok(());
     }
     if !esp.fallback_backed_up {
-        return refuse("não há backup do fallback da ESP para restaurar");
+        // A instalação parou antes da fase 4: o bcdboot nunca rodou.
+        return Ok(());
     }
     let backup = backup_file(store, id);
     with_esp(ctx, &reg, |root| {

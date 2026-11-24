@@ -8,7 +8,7 @@ use uuid::Uuid;
 use winplay_proto::ByteSize;
 use winplay_proto::helper::{DiskCheck, PartitionCheck, PartitionRequest};
 
-use super::{EspPlan, Plan};
+use super::{EspPlan, LibraryPlan, Plan};
 use crate::Severity;
 
 #[derive(Debug)]
@@ -53,6 +53,12 @@ impl ConfirmedPlan {
             },
             layout: plan.layout.clone()?,
             existing_esp,
+            existing_games: match &plan.library {
+                Some(LibraryPlan::Existente { partuuid, .. }) => {
+                    Some(Uuid::parse_str(partuuid).ok()?)
+                }
+                _ => None,
+            },
             share_esp_with_windows: plan.options.share_esp_with_windows,
         })
     }

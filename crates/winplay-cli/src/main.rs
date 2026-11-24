@@ -1,5 +1,9 @@
 //! `winplay`: CLI fino sobre o `winplay-core` (spec, seções 2 e 5).
 
+mod install;
+mod prompt;
+mod session;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -37,11 +41,51 @@ enum Command {
     },
     /// Valida a configuração e mostra exatamente o que será feito. Nunca escreve nada.
     Plan(PlanArgs),
+    /// Executa o plano: particiona, prepara a WPSETUP e agenda o WinPE. Retomável.
+    Install {
+        #[command(flatten)]
+        plan: PlanArgs,
+        /// Mostra o que seria feito sem executar nada.
+        #[arg(long)]
+        dry_run: bool,
+        /// Reinicia sozinho quando estiver pronto.
+        #[arg(long)]
+        reboot: bool,
+        /// Agenda de novo o WinPE ou o Windows (retomada, spec seção 6).
+        #[arg(long = "reagendar")]
+        reschedule: bool,
+    },
+    /// Fase atual da instalação.
+    Status {
+        /// Lê também o status gravado pelo Windows na WPSETUP (pede a senha).
+        #[arg(long)]
+        windows: bool,
+    },
+    /// Reinicia no Windows e abre o jogo. Volta ao Linux quando o jogo fecha.
+    Play {
+        /// Nome do jogo, como em `jogos` no winplay.yaml.
+        jogo: String,
+        /// Sem a contagem regressiva.
+        #[arg(long)]
+        agora: bool,
+    },
+    /// Reinicia no Windows sem abrir jogo.
+    Windows {
+        #[arg(long)]
+        agora: bool,
+    },
+    /// (Re)cria os atalhos .desktop dos jogos.
+    Shortcuts,
+    /// Remove a instalação: entradas de boot e as partições criadas pelo winplay.
+    Uninstall,
     /// Confere dependências, firmware, TPM, Secure Boot, CPU, relógio e Vulkan.
     Doctor {
         /// Saída em JSON.
         #[arg(long)]
         json: bool,
+        /// Corrige o que dá: regra polkit do play sem senha e ordem de boot.
+        #[arg(long)]
+        fix: bool,
     },
 }
 
@@ -76,7 +120,34 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Init { force } => init(&config_path, force),
         Command::Plan(args) => plan(&config_path, &args),
-        Command::Doctor { json } => doctor(json),
+        Command::Install {
+            plan,
+            dry_run,
+            reboot,
+            reschedule,
+        } => install::install(
+            &config_path,
+            &install::InstallArgs {
+                options: plan.options(),
+                dry_run,
+                reboot,
+                reschedule,
+            },
+        ),
+        Command::Status { windows } => install::status(windows),
+        Command::Play { jogo, agora } => session::play(&config_path, Some(&jogo), agora),
+        Command::Windows { agora } => session::play(&config_path, None, agora),
+        Command::Shortcuts => session::shortcuts(&config_path),
+        Command::Uninstall => session::uninstall(),
+        Command::Doctor { json, fix } => {
+            if fix {
+                session::doctor_fix()
+                    .map(|()| ExitCode::SUCCESS)
+                    .and_then(|_| doctor(json))
+            } else {
+                doctor(json)
+            }
+        }
     };
     match result {
         Ok(code) => code,
@@ -117,18 +188,29 @@ fn init(path: &Path, force: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+impl PlanArgs {
+    fn options(&self) -> PlanOptions {
+        PlanOptions {
+            allow_removable: self.allow_removable,
+            share_esp_with_windows: self.share_esp_with_windows,
+            wipe: self.wipe,
+        }
+    }
+}
+
 fn plan(path: &Path, args: &PlanArgs) -> Result<ExitCode> {
     let config = Config::load(path)?;
     let env = Env {
         exec: &SystemExecutor,
         host: &RealHost,
     };
-    let options = PlanOptions {
-        allow_removable: args.allow_removable,
-        share_esp_with_windows: args.share_esp_with_windows,
-        wipe: args.wipe,
-    };
-    let plan = plan::build(env, &SevenZipIso { env }, &config, options, &mut RandomIds);
+    let plan = plan::build(
+        env,
+        &SevenZipIso { env },
+        &config,
+        args.options(),
+        &mut RandomIds,
+    );
     if args.json {
         println!("{}", serde_json::to_string_pretty(&plan)?);
     } else {

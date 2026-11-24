@@ -8,7 +8,7 @@ use uuid::Uuid;
 use winplay_proto::Role;
 use winplay_proto::helper::{
     BootTarget, EntryResult, EspBackupResult, HELPER_PATH, MountResult, PartitionRequest,
-    PartitionResult, Request, Response, SESSION_HELPER_PATH,
+    PartitionResult, Request, Response, SESSION_HELPER_PATH, SessionFile,
 };
 
 use crate::exec::{Cmd, ExecError, Executor};
@@ -139,8 +139,28 @@ impl<'a> Helper<'a> {
     }
 
     pub fn remove_entry(&self, install_id: Uuid) -> Result<(), HelperError> {
-        self.call::<serde_json::Value>(&Request::RemoveEntry { install_id })
-            .map(drop)
+        self.call::<serde_json::Value>(&Request::RemoveEntry {
+            install_id,
+            windows: false,
+        })
+        .map(drop)
+    }
+
+    /// Remove a entrada da WPSETUP e a do Windows desta instalação (`uninstall`).
+    pub fn remove_all_entries(&self, install_id: Uuid) -> Result<(), HelperError> {
+        self.call::<serde_json::Value>(&Request::RemoveEntry {
+            install_id,
+            windows: true,
+        })
+        .map(drop)
+    }
+
+    pub fn write_session(&self, install_id: Uuid, session: SessionFile) -> Result<(), HelperError> {
+        self.call::<serde_json::Value>(&Request::WriteSession {
+            install_id,
+            session,
+        })
+        .map(drop)
     }
 
     pub fn bootnext(&self, install_id: Uuid, target: BootTarget) -> Result<u16, HelperError> {

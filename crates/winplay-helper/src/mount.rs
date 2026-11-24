@@ -49,12 +49,19 @@ pub(crate) fn locate(ctx: &Ctx<'_>, reg: &Registry, role: Role) -> Result<Locate
     let Some(disk) = listing.parent_disk(&part.path) else {
         return refuse(format!("não achei o disco de {}", part.path));
     };
-    let expected_disk = (ctx.resolve)(Path::new(&reg.disk.by_id))
-        .ctx(|| format!("o disco {} sumiu", reg.disk.by_id))?;
-    if Path::new(&disk.path) != expected_disk
-        || disk.model != reg.disk.model
-        || disk.serial != reg.disk.serial
-    {
+    let other = reg.partition(role).and_then(|p| p.other_disk.as_ref());
+    let same_disk = match other {
+        // Biblioteca existente noutro disco: confere modelo e serial desse disco.
+        Some(d) => disk.model == d.model && disk.serial == d.serial,
+        None => {
+            let expected = (ctx.resolve)(Path::new(&reg.disk.by_id))
+                .ctx(|| format!("o disco {} sumiu", reg.disk.by_id))?;
+            Path::new(&disk.path) == expected
+                && disk.model == reg.disk.model
+                && disk.serial == reg.disk.serial
+        }
+    };
+    if !same_disk {
         return refuse(format!(
             "{} não está no disco registrado ({}); um PARTUUID igual noutro disco não é aceito",
             part.path, reg.disk.by_id
@@ -196,6 +203,52 @@ pub(crate) fn umount_for_user(
         let _ = fs::remove_dir(&target);
     }
     Ok(())
+}
+
+/// Grava o `session.json` no canal e desmonta (spec, seção 9, passo 2).
+pub(crate) fn write_session(
+    ctx: &Ctx<'_>,
+    store: &RegistryStore,
+    id: Uuid,
+    session: &winplay_proto::helper::SessionFile,
+) -> Result<()> {
+    session.validate().map_err(crate::HelperError::Refused)?;
+    let reg = store.load(id)?;
+    let role = if reg.partition(Role::Games).is_some() {
+        Role::Games
+    } else {
+        Role::Target
+    };
+    let partuuid = registered_partuuid(&reg, role)?;
+    let located = locate(ctx, &reg, role)?;
+    if let Some(mp) = located.mountpoints.first() {
+        return refuse(format!(
+            "{} está montada em {mp}; desmonte antes do play",
+            located.device
+        ));
+    }
+    let target = mountpoint(ctx, id, role);
+    // Sem dono de usuário: o arquivo é escrito pelo próprio helper.
+    mount_device(ctx, &located.device, role, &target, None, false).map_err(|e| {
+        crate::HelperError::Refused(format!(
+            "não foi possível montar {} para gravar a sessão ({e}). Se o Windows caiu ou hibernou, o NTFS está sujo: rode `winplay doctor`",
+            role.label()
+        ))
+    })?;
+    let result = (|| {
+        check_marker(&target, id, role, partuuid)?;
+        let dir = target.join("winplay");
+        fs::create_dir_all(&dir).ctx(|| format!("criando {}", dir.display()))?;
+        let json = serde_json::to_string(session).unwrap_or_default();
+        let path = dir.join("session.json");
+        let mut f = fs::File::create(&path).ctx(|| format!("gravando {}", path.display()))?;
+        std::io::Write::write_all(&mut f, json.as_bytes())
+            .and_then(|()| f.sync_all())
+            .ctx(|| format!("gravando {}", path.display()))
+    })();
+    let unmounted = umount_path(ctx, &target);
+    result?;
+    unmounted
 }
 
 /// Roda `f` com a ESP montada (só para o helper), conferindo o marcador.

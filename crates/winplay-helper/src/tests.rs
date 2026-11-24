@@ -134,6 +134,18 @@ impl FakeSystem {
         }
     }
 
+    /// O `lsblk` mostra a montagem, como o de verdade.
+    fn set_device_mount(&self, device: &str, mp: Option<&str>) {
+        let mut l = self.lsblk.lock().unwrap();
+        for disk in l["blockdevices"].as_array_mut().unwrap() {
+            for p in disk["children"].as_array_mut().into_iter().flatten() {
+                if p["path"] == device {
+                    p["mountpoints"] = json!([mp]);
+                }
+            }
+        }
+    }
+
     /// `/dev/disk/by-partuuid/X` → caminho do dispositivo, como o udev faria.
     fn device_of(&self, dev: &str) -> String {
         let Some(uuid) = dev.strip_prefix("/dev/disk/by-partuuid/") else {
@@ -233,6 +245,7 @@ impl Executor for FakeSystem {
                     fs::create_dir_all(p.parent().unwrap()).unwrap();
                     fs::write(p, content).unwrap();
                 }
+                self.set_device_mount(&device, Some(target));
                 self.mounts.lock().unwrap().insert(target.into(), device);
                 Ok(Output::ok(""))
             }
@@ -240,6 +253,7 @@ impl Executor for FakeSystem {
                 let target = args[0];
                 let device = self.mounts.lock().unwrap().remove(target);
                 if let Some(device) = device {
+                    self.set_device_mount(&device, None);
                     let mut files = BTreeMap::new();
                     walk(Path::new(target), Path::new(target), &mut files);
                     self.files.lock().unwrap().insert(device, files);
@@ -720,7 +734,10 @@ fn boot_entries_keep_the_linux_first() {
     });
     assert_eq!(windows, 7);
 
-    h.ok::<Value>(&Request::RemoveEntry { install_id: id });
+    h.ok::<Value>(&Request::RemoveEntry {
+        install_id: id,
+        windows: false,
+    });
     assert!(!h.sys.efi.lock().unwrap().entries.contains_key(&entry.entry));
 }
 
@@ -765,4 +782,283 @@ fn delete_partition_checks_the_marker_first() {
     );
     assert!(msg.contains("marcador inválido"), "{msg}");
     assert_eq!(h.sys.disk_commands().len(), before);
+}
+
+// ---------------------------------------------------------------------------
+// Fluxo completo: o Installer do core chama o helper via "pkexec", e a ponte
+// entrega o pedido a esta biblioteca rodando sobre o sistema simulado.
+// ---------------------------------------------------------------------------
+
+struct Bridge<'a> {
+    h: &'a Harness,
+}
+
+impl Bridge<'_> {
+    fn fake_tool(&self, cmd: &Cmd) -> Option<Output> {
+        let args: Vec<&str> = cmd.args.iter().map(String::as_str).collect();
+        let touch = |p: &Path, content: &[u8]| {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, content).unwrap();
+        };
+        match (cmd.program.as_str(), args.first().copied()) {
+            ("7z", Some("x")) => {
+                let out = PathBuf::from(args.iter().find_map(|a| a.strip_prefix("-o")).unwrap());
+                for f in [
+                    "efi/boot/bootx64.efi",
+                    "efi/microsoft/boot/bcd",
+                    "boot/boot.sdi",
+                    "sources/boot.wim",
+                    "sources/install.wim",
+                ] {
+                    touch(&out.join(f), f.as_bytes());
+                }
+                Some(Output::ok(""))
+            }
+            ("wimlib-imagex", Some("export")) => {
+                touch(Path::new(args[3]), b"exported");
+                Some(Output::ok(""))
+            }
+            ("wimlib-imagex", Some("split")) => {
+                let swm = Path::new(args[2]);
+                touch(swm, b"part1");
+                touch(&swm.with_file_name("install2.swm"), b"part2");
+                Some(Output::ok(""))
+            }
+            ("wimlib-imagex", _) => Some(Output::ok("")),
+            _ => None,
+        }
+    }
+}
+
+impl Executor for Bridge<'_> {
+    fn run(&self, cmd: &Cmd) -> Result<Output, ExecError> {
+        if let Some(out) = self.fake_tool(cmd) {
+            self.h.sys.log.lock().unwrap().push(cmd.clone());
+            return Ok(out);
+        }
+        if cmd.program != "pkexec" {
+            return self.h.sys.run(cmd);
+        }
+        let flavor = if cmd.args[0].ends_with("-session") {
+            Flavor::Session
+        } else {
+            Flavor::Admin
+        };
+        let req: Request = serde_json::from_str(cmd.stdin.as_deref().unwrap()).unwrap();
+        assert_eq!(cmd.args[1], req.op());
+        let resp = self.h.call(flavor, &req);
+        Ok(Output::ok(serde_json::to_string(&resp).unwrap()))
+    }
+}
+
+#[test]
+fn full_install_flow_from_plan_to_finalize() {
+    use winplay_core::helper::{Helper, HelperPaths};
+    use winplay_core::install::{Installer, Progress};
+    use winplay_core::render::Secrets;
+    use winplay_core::state::{Fase, StateStore};
+
+    let h = Harness::new();
+    let (req, _) = planned(SECOND_DISK, "nova");
+    materialize(&h, &req);
+
+    // Reconstrói o ConfirmedPlan do mesmo jeito que o `planned` (mesmos IDs).
+    let yaml = format!(
+        "alvo:\n  disco: {SECOND_DISK}\n  modo: espaco-livre\n  tamanho: 100G\n  esp: nova\nwindows:\n  iso: /w.iso\n  edicao: Windows 11 Pro\n  usuario: jogador\n"
+    );
+    let config = Config::parse(&yaml).unwrap();
+    let host = FakeHost::new()
+        .link(SECOND_DISK, "/dev/nvme1n1")
+        .file("/sys/firmware/efi/x", "")
+        .file("/sys/class/tpm/tpm0/tpm_version_major", "2")
+        .file(
+            "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c",
+            vec![6, 0, 0, 0, 1],
+        )
+        .file(
+            "/proc/cpuinfo",
+            "model name: AMD Ryzen 7 5700X3D\nflags: sse4_2 popcnt\n",
+        );
+    let probe = FakeSystem::new();
+    let plan = plan::build(
+        Env {
+            exec: &probe,
+            host: &host,
+        },
+        &FakeIso,
+        &config,
+        PlanOptions::default(),
+        &mut SequentialIds(0x100),
+    );
+    let (label, size) = plan.format_target().unwrap();
+    let size = size.to_string();
+    let confirmed = plan::confirm(
+        plan,
+        Confirmation {
+            label,
+            size: &size,
+            accept_data_loss: false,
+        },
+    )
+    .unwrap();
+
+    let bridge = Bridge { h: &h };
+    let helper = Helper {
+        exec: &bridge,
+        paths: HelperPaths {
+            admin: "/usr/lib/winplay/winplay-helper".into(),
+            session: "/usr/lib/winplay/winplay-helper-session".into(),
+        },
+    };
+    let store = StateStore::new(h.dir.path().join("state"));
+    let messages = Mutex::new(Vec::new());
+    let progress = |m: &str| messages.lock().unwrap().push(m.to_string());
+    let installer = Installer {
+        env: Env {
+            exec: &bridge,
+            host: &host,
+        },
+        helper: &helper,
+        store: &store,
+        cache_dir: h.dir.path().join("cache"),
+        progress: &progress,
+    };
+    let secrets = Secrets {
+        senha: Some(zeroize::Zeroizing::new("abc".into())),
+        wifi_senha: None,
+    };
+
+    let mut state = installer
+        .start(&confirmed, &config, "hash".into(), &secrets)
+        .unwrap();
+    assert_eq!(state.fase, Fase::Armado);
+    assert!(
+        state.checksums.contains_key("sources/install.swm"),
+        "{:?}",
+        state.checksums
+    );
+    assert!(state.checksums.contains_key("sources/install2.swm"));
+    assert_eq!(state.boot_order_salva.as_deref(), Some(&[1, 0][..]));
+    assert!(
+        !h.dir
+            .path()
+            .join("cache")
+            .join(state.install_id.to_string())
+            .exists(),
+        "o payload com a senha some"
+    );
+
+    // A WPSETUP recebeu os arquivos de boot e a imagem dividida.
+    let setup = req.layout.partition(Role::Setup).unwrap();
+    let setup_dev = h
+        .sys
+        .device_of(&format!("/dev/disk/by-partuuid/{}", setup.partuuid));
+    for f in [
+        "efi/boot/bootx64.efi",
+        "boot/boot.sdi",
+        "sources/boot.wim",
+        "sources/install.swm",
+    ] {
+        assert!(h.sys.file(&setup_dev, f).is_some(), "{f} na WPSETUP");
+    }
+    // O boot.wim recebeu o payload via `wimlib-imagex update`, pelo stdin.
+    let update = h
+        .sys
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|c| c.args.first().map(String::as_str) == Some("update"))
+        .cloned()
+        .unwrap();
+    assert!(
+        update
+            .stdin
+            .as_deref()
+            .unwrap()
+            .contains("/Windows/System32/startnet.cmd")
+    );
+    assert_eq!(
+        h.sys.efi.lock().unwrap().next,
+        state.setup_entry,
+        "BootNext na WPSETUP"
+    );
+
+    // O Linux sobe antes do WinPE rodar: nada de status ainda.
+    assert_eq!(installer.check(&mut state).unwrap(), Progress::Armed);
+
+    // O Windows termina: status provisionado na WPSETUP e a entrada do Windows na ESP.
+    h.sys.put_file(
+        &setup_dev,
+        "winplay/status.json",
+        "\u{feff}{\"fase\":\"provisionado\",\"etapas\":[]}".as_bytes(),
+    );
+    h.sys
+        .put_file(&setup_dev, "winplay/logs/provision.log", b"ok");
+    let esp = req.layout.partition(Role::Esp).unwrap().partuuid;
+    {
+        let mut efi = h.sys.efi.lock().unwrap();
+        efi.entries.insert(
+            9,
+            (
+                "Windows Boot Manager".into(),
+                format!("HD(2,GPT,{esp},0x800,0x96000)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi"),
+            ),
+        );
+        efi.order = vec![1, 0, 9];
+    }
+    assert_eq!(installer.check(&mut state).unwrap(), Progress::Finished);
+    assert_eq!(state.fase, Fase::Finalizado);
+    assert!(
+        store.logs_dir().join("provision.log").exists(),
+        "logs copiados antes de apagar a WPSETUP"
+    );
+    assert!(
+        !h.sys
+            .efi
+            .lock()
+            .unwrap()
+            .entries
+            .contains_key(&state.setup_entry.unwrap_or(2)),
+        "entrada da WPSETUP removida"
+    );
+    assert_eq!(h.sys.efi.lock().unwrap().order, [1, 0, 9], "Linux primeiro");
+    let reg = h.registry(state.install_id);
+    assert!(
+        reg["partitions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["role"] != "setup"),
+        "WPSETUP apagada"
+    );
+    assert!(store.load().unwrap().unwrap().fase == Fase::Finalizado);
+
+    // Uninstall: entrada do Windows, GAMEWIN, MSR e a ESP nova somem; o registro também.
+    let before = h.sys.disk_commands().len();
+    installer.uninstall(&state).unwrap();
+    let deleted: Vec<String> = h.sys.disk_commands()[before..]
+        .iter()
+        .filter(|c| c.starts_with("sgdisk --delete="))
+        .cloned()
+        .collect();
+    let number = |role| req.layout.partition(role).unwrap().number;
+    assert_eq!(
+        deleted,
+        [Role::Target, Role::Msr, Role::Esp]
+            .map(|r| format!("sgdisk --delete={} {SECOND_DISK}", number(r)))
+    );
+    assert!(
+        !h.sys.efi.lock().unwrap().entries.contains_key(&9),
+        "entrada do Windows removida"
+    );
+    assert_eq!(h.sys.efi.lock().unwrap().order, [1, 0]);
+    assert!(
+        !h.dir
+            .path()
+            .join("lib")
+            .join(format!("{}.json", state.install_id))
+            .exists()
+    );
+    assert!(store.load().unwrap().is_none());
 }
