@@ -1,8 +1,8 @@
 # winplay: especificação
 
-Versão da spec: 0.4 (rascunho). Status: pronto para implementar o M0 e o M1.
+Versão da spec: 0.5. Status: marcos M0 a M6 implementados; falta validar em hardware real o que depende de anti-cheat, Steam e firmware (ver Apêndice D).
 
-Implementação em **Rust**, com interface gráfica em **GPUI** (o framework de UI do editor Zed). As mudanças em relação à 0.1 estão no [Apêndice A](#apêndice-a-mudanças-da-v01-para-a-v02), e as da 0.2 para a 0.3 (troca de Go por Rust e entrada da GUI) no [Apêndice B](#apêndice-b-mudanças-da-v02-para-a-v03), e as da 0.3 para a 0.4 (correções de revisão) no [Apêndice C](#apêndice-c-mudanças-da-v03-para-a-v04). Os trechos marcados **(a validar no Mx)** são hipóteses que só um teste em VM ou em hardware real confirma.
+Implementação em **Rust**, com interface gráfica em **GPUI** (o framework de UI do editor Zed). As mudanças em relação à 0.1 estão no [Apêndice A](#apêndice-a-mudanças-da-v01-para-a-v02), e as da 0.2 para a 0.3 (troca de Go por Rust e entrada da GUI) no [Apêndice B](#apêndice-b-mudanças-da-v02-para-a-v03), e as da 0.3 para a 0.4 (correções de revisão) no [Apêndice C](#apêndice-c-mudanças-da-v03-para-a-v04). O que mudou durante a implementação e o que os testes reais mostraram está no [Apêndice D](#apêndice-d-implementação-e-testes-reais-v05). Os trechos marcados **(a validar no Mx)** são hipóteses que só um teste em VM ou em hardware real confirma.
 
 ---
 
@@ -303,7 +303,7 @@ Gerado a partir de um template. Passes usados:
 - nenhum log do winplay registra o conteúdo do unattend nem dos arquivos de segredo;
 - a WPSETUP, que tem o payload com a senha, é apagada no finalize. Até lá, o `winplay status` avisa que ela guarda uma credencial.
 
-**(a validar no M2)** Se a troca por `*SENSITIVE*DATA*DELETED*` cobre também a senha do `AutoLogon` e se alguma cópia no Panther ainda guarda a senha em Base64. A limpeza acima vale nos dois casos.
+Visto no teste em VM (Windows 11 pt-BR, build 26300): depois da limpeza não sobra nenhum `unattend*.xml` no Panther. A pasta `Panther\UnattendGC` só tem logs do Setup ("Decoded password", "Password set for ..."), sem a senha, e é protegida pelo sistema; por isso ela não entra na limpeza. O grupo `Administrators` do `LocalAccount` funciona mesmo no Windows traduzido, onde o grupo se chama "Administradores".
 
 ### 8.2 `provision.ps1`
 
@@ -314,7 +314,7 @@ Roda como o usuário criado, elevado (`FirstLogonCommands` roda com o token comp
 1. Ajustes do PowerShell 5.1: `$ProgressPreference = 'SilentlyContinue'` (o `Invoke-WebRequest` fica muito lento com a barra de progresso) e TLS 1.2+.
 2. Login automático permanente, configurado já no início para cobrir reinícios intermediários. A senha vem de `C:\winplay\secret\autologon.secret` (seção 8.1) e é guardada como segredo LSA (`DefaultPassword`) via `LsaStorePrivateData` (P/Invoke a partir do PowerShell), sem baixar o Sysinternals Autologon. Em `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`, o script define `AutoAdminLogon = 1` e `DefaultUserName` e **apaga `AutoLogonCount`**, que o `LogonCount = 1` do unattend deixou ali. Sem isso, o Windows desliga o autologon e apaga o `DefaultPassword` quando a contagem zera. Com `windows.senha: vazia`, basta o registro. Trade-off documentado: num PC dedicado a jogos, o autologon permanente é o objetivo, mas quem tiver acesso físico entra no Windows.
 3. Espera a rede (até 5 min). Se o Wi-Fi do specialize falhou, reaplica o perfil com o mesmo `wifi.xml`. Com a rede confirmada, apaga o `wifi.xml`.
-4. Debloat conforme o perfil: `Remove-AppxProvisionedPackage` / `Remove-AppxPackage` para a lista, OneDrive, Copilot, Widgets, sugestões, telemetria via política. Nunca remove (lista branca explícita em `templates/windows/debloat-keep.txt`, com teste): `Microsoft.DesktopAppInstaller` (winget), Defender, Windows Update, VC++ runtimes, .NET, Xbox Identity/Gaming Services (exigidos por alguns jogos e anti-cheats), serviços de que o BattlEye depende.
+4. Debloat conforme o perfil (cada chave de política que o Windows bloquear vira aviso, sem derrubar a etapa: no 24H2, o driver UCPD protege chaves como `TaskbarDa` contra o PowerShell; os Widgets saem pela política `AllowNewsAndInterests`): `Remove-AppxProvisionedPackage` / `Remove-AppxPackage` para a lista, OneDrive, Copilot, Widgets, sugestões, telemetria via política. Nunca remove (lista branca explícita em `templates/windows/debloat-keep.txt`, com teste): `Microsoft.DesktopAppInstaller` (winget), Defender, Windows Update, VC++ runtimes, .NET, Xbox Identity/Gaming Services (exigidos por alguns jogos e anti-cheats), serviços de que o BattlEye depende.
 5. Garante o winget: `Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe`, depois `winget source update --name winget`. Tenta de novo com backoff (até 10 min).
 6. Instala os apps com `winget install --id <id> -e --source winget --silent --accept-package-agreements --accept-source-agreements`. Fixar `--source winget` evita prompts e falhas da fonte `msstore`. Os itens com `url` são baixados, conferidos por SHA-256 e executados com `args`. Os códigos de saída de "reinício necessário" (`3010`, `1641`) acionam a retomada.
 7. Energia e boot: `powercfg /h off` (desliga a hibernação e o Fast Startup; obrigatório para o NTFS ficar limpo para o Linux) e o plano de alto desempenho.
@@ -627,3 +627,38 @@ Cada uma tem a recomendação da revisão, que ainda depende de decisão.
 - **Imagem na GAMES** (7.1, 6): o finalize apaga `GAMES\winplay\image\`.
 - **Marcos** (16): o M1 inclui `stage`, `render`, `boot` e as fases 3 e 4; o finalize entra no M2; o `winplay-helper-session` e sua regra polkit vão para o M3, que dependia deles.
 - **Crates** (15): novo módulo `src/install/`; `zbus` pela API `blocking`.
+
+## Apêndice D. Implementação e testes reais (v0.5)
+
+### D.1 Decisões tomadas na implementação
+
+| Seção | Decisão | Motivo |
+|---|---|---|
+| 2, 7.2 | Scripts do Windows estáticos, lendo `winplay.json`, `install_id.txt` e `tem_games.txt`; só o `unattend.xml` e o `wifi.xml` são templates. | Nenhum valor do YAML é interpolado em script: elimina injeção de comando. |
+| 4 | Parser YAML `serde-saphyr`; campos desconhecidos são recusados. | Mantido, com mensagens de erro com posição. |
+| 6 | ISO lida com o `7z` (listagem e XML do WIM direto do fluxo), em vez do udisks. | O `udisksctl loop-setup` pede autorização ao polkit fora de uma sessão gráfica com agente, e falhava. |
+| 9, 11 | Operação `write-session` no `winplay-helper-session`. | Montar a GAMES pelo udisks pede senha; a operação estreita mantém o `play` sem senha sem dar montagem ao usuário. |
+| 11 | O helper registra e marca uma biblioteca existente (`criado_por_winplay: false`), inclusive noutro disco. | Sem marcador, o `deploy.cmd` abortaria por não achar o volume `games`. |
+| 13 | Discos de loop aceitos como alvo só com `--allow-removable`, por `/dev/disk/by-loop-inode/`. | Permite o teste de integração com particionamento real. |
+
+### D.2 Achados dos testes reais
+
+| Onde | Achado | Correção |
+|---|---|---|
+| Fase 3, ISO real (build 26300, pt-BR) | Exportar e dividir leva ~10 min e gera 7,6 GiB; a estimativa do `plan` (9 GiB) cobre. | Nenhuma. |
+| Disco de loop, como root | Num disco livre, o `sgdisk` já faz o kernel reler a tabela, e o `partx --add`/`--delete` falha. | O helper tolera a falha do `partx` e espera cada `/dev/disk/by-partuuid` antes de formatar. |
+| Disco de loop | Logo depois de mexer na tabela, o `lsblk` vem sem PARTUUIDs enquanto o udev reprocessa. | `udevadm settle` antes de cada leitura do `lsblk` no helper. |
+| WinPE (VM) | Não há `findstr.exe` nem `where.exe`; num pipe, o cmd aborta o script em silêncio. | Checagens por substituição de texto do próprio cmd. |
+| WinPE (VM) | O WinPE já dá letra aos volumes FAT e NTFS, e o Windows só aceita uma letra por volume. | O `deploy.cmd` acha a letra existente com `mountvol X:\ /L`. |
+| WinPE (VM) | Reaplicar o `icacls` com `/T` deixava o arquivo de segredo sem nenhuma permissão, nem para administrador. | A pasta é restringida antes da cópia e os arquivos herdam. |
+| Windows (VM) | O driver UCPD do 24H2 bloqueia o PowerShell de gravar `TaskbarDa`, e a exceção derrubava o debloat inteiro. | Cada chave de política que falhar vira aviso; os Widgets saem pela política oficial. |
+| Windows (VM) | O grupo `Administrators` do unattend funciona no Windows pt-BR; o `RealTimeIsUniversal` offline deixa a hora certa; nenhuma cópia do unattend sobra no Panther. | Nenhuma. |
+| GUI | O painel de conteúdo crescia até a largura do texto. | `min_w_0` no painel. |
+
+### D.3 O que ainda depende de hardware real
+
+- Sessão de jogo com anti-cheat (BattlEye) e a lista branca do debloat.
+- Se a Steam do Windows reconhece um jogo baixado pelo `winplay sync` sem baixar de novo, e o registro da biblioteca no `libraryfolders.vdf`.
+- `BootNext` e `--create-only` em firmwares de placas-mãe reais; `{bootmgr}` do `bcdedit` apontando para a entrada certa.
+- Retorno ao Windows depois de atualização (`winplay-update-guard`).
+- A lista de CPUs suportadas continua aproximada por geração.
