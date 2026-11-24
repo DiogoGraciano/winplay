@@ -29,7 +29,8 @@ Os marcos M0 a M6 da spec estão implementados. O que já foi validado de verdad
 
 - leitura da ISO e preparação da partição de instalação com uma ISO real do Windows 11;
 - particionamento, marcadores e uninstall num disco de loop, como root, sem mudar nenhum byte fora das partições do winplay;
-- numa VM QEMU com UEFI e TPM 2.0: WinPE, `deploy.cmd`, aplicação da imagem, `bcdboot`, specialize e OOBE sem interação.
+- numa VM QEMU com UEFI e TPM 2.0, sem nenhuma interação: WinPE, `deploy.cmd`, aplicação da imagem, `bcdboot`, specialize, OOBE e as 14 etapas do `provision.ps1` (login automático, debloat, winget e apps, tarefas, limpeza dos segredos);
+- na mesma VM, a sessão de jogo do lado Windows: o launcher lê a sessão, espera o "jogo" fechar, mostra o aviso de 30 s e reinicia.
 
 Ainda depende de hardware real: a sessão de jogo com anti-cheat, o reconhecimento pela Steam de um jogo baixado pelo Linux e o comportamento de firmwares reais com `BootNext`.
 
@@ -50,6 +51,9 @@ sudo target/debug/deps/loop_devices-<hash> --ignored --nocapture
 
 # Instalação do Windows numa VM (QEMU + OVMF + swtpm), sem root
 WINPLAY_TEST_ISO=~/Downloads/Win11.iso test/vm/run.sh
+
+# Sessão de jogo na VM instalada (root só para gravar a sessão na GAMES)
+test/vm/session.sh
 ```
 
 O toolchain fica fixado em `rust-toolchain.toml`. Os snapshots do planner ficam em `testdata/golden/` (`insta`).

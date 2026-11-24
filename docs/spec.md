@@ -336,7 +336,7 @@ Roda a cada logon:
 3. `Start-Process steam://rungameid/<steam_id>`.
 4. Espera o processo aparecer (timeout de 10 min, que cobre update e BattlEye) e então roda `Wait-Process`.
 5. Espera 10 s (às vezes o jogo relança no lobby) e confere de novo.
-6. Mostra um aviso "Voltando ao Linux em 30 s" com botão de cancelar, e roda `shutdown /r /t 30` (o cancelamento chama `shutdown /a`). Assim, quem quiser ficar no Windows não precisa correr. Antes do `shutdown`, grava `C:\winplay\return-pending`; o cancelamento apaga o arquivo.
+6. Mostra um aviso "Voltando ao Linux em 30 s" com botão de cancelar e, no fim da contagem, roda `shutdown /r /t 0`. Assim, quem quiser ficar no Windows não precisa correr. A contagem é do próprio aviso: com `shutdown /r /t 30`, o Windows mostra o aviso dele por cima e esconde o botão de cancelar (visto no teste em VM). Se o aviso não puder ser mostrado, o launcher cai no `shutdown /r /t 30`. Antes do `shutdown`, grava `C:\winplay\return-pending`; o cancelamento apaga o arquivo.
 
 **Volta depois de atualização (a validar no M3).** No início de todo logon, antes do passo 1, o launcher olha dois arquivos. Se `return-pending` e `update-reboot` existirem, este boot veio de um reinício de atualização agendado pela `winplay-update-guard` (seção 8.2, passo 10), e não de uma sessão nova: o launcher apaga os dois e vai direto ao passo 6. Se só um deles existir, ele é apagado e o fluxo segue normalmente.
 
@@ -652,6 +652,7 @@ Cada uma tem a recomendação da revisão, que ainda depende de decisão.
 | WinPE (VM) | O WinPE já dá letra aos volumes FAT e NTFS, e o Windows só aceita uma letra por volume. | O `deploy.cmd` acha a letra existente com `mountvol X:\ /L`. |
 | WinPE (VM) | Reaplicar o `icacls` com `/T` deixava o arquivo de segredo sem nenhuma permissão, nem para administrador. | A pasta é restringida antes da cópia e os arquivos herdam. |
 | Windows (VM) | O driver UCPD do 24H2 bloqueia o PowerShell de gravar `TaskbarDa`, e a exceção derrubava o debloat inteiro. | Cada chave de política que falhar vira aviso; os Widgets saem pela política oficial. |
+| Windows (VM) | Com `shutdown /r /t 30`, o aviso do próprio Windows cobria o botão Cancelar do launcher. | O launcher faz a contagem e só então roda `shutdown /r /t 0`. |
 | Windows (VM) | O grupo `Administrators` do unattend funciona no Windows pt-BR; o `RealTimeIsUniversal` offline deixa a hora certa; nenhuma cópia do unattend sobra no Panther. | Nenhuma. |
 | GUI | O painel de conteúdo crescia até a largura do texto. | `min_w_0` no painel. |
 

@@ -7,7 +7,7 @@
   1. Volta depois de atualizacao: return-pending + update-reboot => vai direto ao aviso de retorno.
   2. Le <canal>session.json; sem arquivo ou vencido => sessao manual, nao faz nada.
   3. Apaga o session.json, abre o jogo pela Steam, espera o processo e, ao fechar, avisa
-     "Voltando ao Linux em 30 s" com botao Cancelar e executa shutdown /r /t 30.
+     "Voltando ao Linux em 30 s" com botao Cancelar e depois reinicia.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -119,19 +119,14 @@ function Register-BibliotecaSteam {
 }
 
 function Show-AvisoDeRetorno {
-    # Escreve return-pending, agenda shutdown /r /t 30 e mostra o aviso com o botao Cancelar.
+    # Escreve return-pending e mostra o aviso de 30 s com o botao Cancelar; no fim, reinicia.
+    # A contagem e do proprio aviso: um "shutdown /r /t 30" faria o Windows mostrar o aviso
+    # dele por cima e esconder o Cancelar (visto no teste em VM).
     try { [System.IO.File]::WriteAllText($script:ArqRetorno, (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'), $script:Utf8SemBom) }
     catch { Write-Log ('Falha ao gravar return-pending: ' + $_.Exception.Message) }
 
-    & shutdown.exe /r /t 30 /c 'winplay: voltando ao Linux'
-    if ($LASTEXITCODE -ne 0) {
-        Write-Log ('shutdown /r /t 30 falhou (codigo ' + $LASTEXITCODE + ').')
-        $null = Remove-ArquivoSeExiste $script:ArqRetorno
-        return
-    }
-    Write-Log 'Retorno ao Linux agendado em 30 s.'
-
     $cancelado = $false
+    $mostrado = $false
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
@@ -178,17 +173,27 @@ function Show-AvisoDeRetorno {
         $timer.Dispose()
         $cancelado = $estado.Cancelado
         $form.Dispose()
+        $mostrado = $true
     }
     catch {
-        # Sem interface (ou falha do WinForms): o shutdown ja esta agendado, segue sem o aviso.
         Write-Log ('Aviso de retorno indisponivel: ' + $_.Exception.Message)
     }
 
     if ($cancelado) {
-        & shutdown.exe /a
-        Write-Log ('Retorno cancelado pelo usuario (shutdown /a: codigo ' + $LASTEXITCODE + ').')
+        Write-Log 'Retorno cancelado pelo usuario.'
         $null = Remove-ArquivoSeExiste $script:ArqRetorno
+        return
     }
+    # Sem o aviso (falha do WinForms), o PC volta mesmo assim, com o aviso do sistema.
+    $espera = 0
+    if (-not $mostrado) { $espera = 30 }
+    & shutdown.exe /r /t $espera /c 'winplay: voltando ao Linux'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log ('shutdown /r falhou (codigo ' + $LASTEXITCODE + ').')
+        $null = Remove-ArquivoSeExiste $script:ArqRetorno
+        return
+    }
+    Write-Log ('Voltando ao Linux (shutdown /r /t ' + $espera + ').')
 }
 
 # --- Instancia unica ---------------------------------------------------------
@@ -278,7 +283,10 @@ try {
     }
 
     # --- Passo 3: abre o jogo ---
-    Start-Process ('steam://rungameid/' + $steamId)
+    # Sem a Steam instalada (ou sem o protocolo steam:// registrado) isto falha; o
+    # launcher segue esperando o processo, que pode ser aberto a mao.
+    try { Start-Process ('steam://rungameid/' + $steamId) }
+    catch { Write-Log ('Nao foi possivel abrir steam://rungameid/' + $steamId + ': ' + $_.Exception.Message) }
 
     # --- Passo 4: espera o processo (ate 10 min: atualizacao e BattlEye) e depois o fim dele ---
     $limite = (Get-Date).AddMinutes(10)
