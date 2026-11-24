@@ -258,12 +258,12 @@ Motivo para dispensar o Setup: ele identifica discos por número (DiskID), e ess
 
 ### 7.3 `deploy.cmd`
 
-É cmd puro, sem PowerShell. Regra: o script **nunca interpreta a saída localizada de ferramentas** (`diskpart`, `bcdedit /enum`), porque o WinPE vem no idioma da ISO e o texto muda. Ele só usa códigos de saída, existência de arquivos e o conteúdo do próprio marcador.
+É cmd puro, sem PowerShell. Regra: o script **nunca interpreta a saída localizada de ferramentas** (`diskpart`, `bcdedit /enum`), porque o WinPE vem no idioma da ISO e o texto muda. Ele só usa códigos de saída, existência de arquivos e o conteúdo do próprio marcador. O WinPE do `boot.wim` também não tem `findstr.exe` nem `where.exe` (só `find.exe`): a checagem do marcador lê o JSON para uma variável e testa "contém" por substituição de texto do próprio cmd. Isso foi visto no teste em VM (`test/vm/run.sh`), em que o `deploy.cmd` morria em silêncio no primeiro pipe para o `findstr`.
 
 Passos:
 
 1. `wpeinit` já rodou. Carrega os drivers: `for %%i in (X:\winplay\drivers\*.inf) do drvload "%%i"`.
-2. **Enumera os volumes de forma independente de idioma.** `mountvol` sem argumentos lista todos os volumes como `\\?\Volume{GUID}\`, inclusive os que não têm letra (ESP, por exemplo). O script percorre essas linhas com `for /f`. Cada volume sem letra é montado temporariamente com `mountvol <letra-livre>: \\?\Volume{...}\`; o script procura `winplay.marker` com o `install_id` esperado (embutido na renderização) e desmonta o volume se ele não for nosso.
+2. **Enumera os volumes de forma independente de idioma.** `mountvol` sem argumentos lista todos os volumes como `\\?\Volume{GUID}\`, inclusive os que não têm letra (ESP, por exemplo). O script percorre essas linhas com `for /f`. O WinPE já dá letra aos volumes FAT e NTFS ao subir, e o Windows só permite uma letra por volume: para esses, o script acha a letra existente com `mountvol <letra>:\ /L`, que imprime só o nome do volume. Os volumes sem letra (a ESP, por exemplo) são montados temporariamente com `mountvol <letra-livre>: \\?\Volume{...}\` e desmontados depois se não forem nossos. O script procura `winplay.marker` com o `install_id` esperado, lido de `install_id.txt`.
 3. Precisa achar exatamente um `target`, um `setup`, um `esp` e, se configurado, um `games`. Qualquer divergência (zero ou mais de um de algum papel) faz o script abortar: grava o erro e reinicia.
 4. Confere que o volume `target` está vazio, ignorando só o `winplay.marker` e as pastas que o próprio Windows cria ao montar um NTFS (`System Volume Information`, `$RECYCLE.BIN`). Qualquer outro conteúdo aborta.
 5. Aplica a imagem: `dism /Apply-Image ... /ApplyDir:W:\`, com `/ScratchDir:W:\$winplay-scratch` (o scratch padrão do WinPE é pequeno). Apaga o scratch no fim.
