@@ -1,0 +1,63 @@
+{
+   "blockdevices": [
+      {
+         "name": "nvme0n1", "path": "/dev/nvme0n1", "type": "disk", "size": 1000204886016, "start": null,
+         "log-sec": 512, "model": "Samsung SSD 980 1TB", "serial": "S64ANS0T000001", "tran": "nvme",
+         "rm": false, "ro": false, "pttype": "gpt", "ptuuid": "a0000000-0000-4000-8000-000000000001",
+         "parttype": null, "partuuid": null, "partlabel": null, "partn": null, "fstype": null,
+         "label": null, "uuid": null, "fsavail": null, "mountpoints": [null],
+         "children": [
+            {
+               "name": "nvme0n1p1", "path": "/dev/nvme0n1p1", "type": "part", "size": 1073741824, "start": 2048,
+               "log-sec": 512, "model": null, "serial": null, "tran": "nvme", "rm": false, "ro": false,
+               "pttype": "gpt", "ptuuid": "a0000000-0000-4000-8000-000000000001",
+               "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "partuuid": "11111111-0000-4000-8000-000000000001",
+               "partlabel": "EFI", "partn": 1, "fstype": "vfat", "label": "EFI", "uuid": "ABCD-1234",
+               "fsavail": 943718400, "mountpoints": ["/boot"]
+            },
+            {
+               "name": "nvme0n1p2", "path": "/dev/nvme0n1p2", "type": "part", "size": 536870912000, "start": 2099200,
+               "log-sec": 512, "model": null, "serial": null, "tran": "nvme", "rm": false, "ro": false,
+               "pttype": "gpt", "ptuuid": "a0000000-0000-4000-8000-000000000001",
+               "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4", "partuuid": "11111111-0000-4000-8000-000000000002",
+               "partlabel": "linux", "partn": 2, "fstype": "btrfs", "label": "linux",
+               "uuid": "b0000000-0000-4000-8000-000000000001", "fsavail": 300000000000,
+               "mountpoints": ["/home", "/"]
+            }
+         ]
+      },
+      {
+         "name": "nvme1n1", "path": "/dev/nvme1n1", "type": "disk", "size": 2000398934016, "start": null,
+         "log-sec": 512, "model": "WD_BLACK SN850X 2000GB", "serial": "WD000002", "tran": "nvme",
+         "rm": false, "ro": false, "pttype": "gpt", "ptuuid": "a0000000-0000-4000-8000-000000000002",
+         "parttype": null, "partuuid": null, "partlabel": null, "partn": null, "fstype": null,
+         "label": null, "uuid": null, "fsavail": null, "mountpoints": [null],
+         "children": [
+            {
+               "name": "nvme1n1p1", "path": "/dev/nvme1n1p1", "type": "part", "size": 107374182400, "start": 2048,
+               "log-sec": 512, "model": null, "serial": null, "tran": "nvme", "rm": false, "ro": false,
+               "pttype": "gpt", "ptuuid": "a0000000-0000-4000-8000-000000000002",
+               "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "partuuid": "22222222-0000-4000-8000-000000000001",
+               "partlabel": "Basic data partition", "partn": 1, "fstype": "ntfs", "label": "Backup",
+               "uuid": "0123456789ABCDEF", "fsavail": null, "mountpoints": [null]
+            }
+         ]
+      },
+      {
+         "name": "sda", "path": "/dev/sda", "type": "disk", "size": 31042043904, "start": null,
+         "log-sec": 512, "model": "Flash Disk", "serial": "0001", "tran": "usb",
+         "rm": true, "ro": false, "pttype": "dos", "ptuuid": "af335182",
+         "parttype": null, "partuuid": null, "partlabel": null, "partn": null, "fstype": null,
+         "label": null, "uuid": null, "fsavail": null, "mountpoints": [null],
+         "children": [
+            {
+               "name": "sda1", "path": "/dev/sda1", "type": "part", "size": 31040995328, "start": 2048,
+               "log-sec": 512, "model": null, "serial": null, "tran": "usb", "rm": true, "ro": false,
+               "pttype": "dos", "ptuuid": "af335182", "parttype": "0x c", "partuuid": "af335182-01",
+               "partlabel": null, "partn": 1, "fstype": "vfat", "label": "PEN", "uuid": "1111-2222",
+               "fsavail": 30000000000, "mountpoints": ["/run/media/u/PEN"]
+            }
+         ]
+      }
+   ]
+}

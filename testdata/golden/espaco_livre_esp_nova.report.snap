@@ -1,0 +1,58 @@
+---
+source: crates/winplay-core/tests/plan.rs
+expression: value
+---
+Plano do winplay (nada foi escrito)
+install_id: 00000000-0000-0000-0000-000000000001
+modo: espaco-livre, ESP: nova
+
+Disco alvo
+  /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002 -> /dev/nvme1n1
+  modelo: WD_BLACK SN850X 2000GB, serial: WD000002, 1,8 TiB (2000398934016 bytes), setor lógico de 512 bytes
+  tabela: gpt, PTUUID: a0000000-0000-4000-8000-000000000002
+  partições atuais:
+    #1 /dev/nvme1n1p1 100 GiB ntfs label=Backup PARTUUID=22222222-0000-4000-8000-000000000001
+
+Partições
+  #2   ESP      FAT32     300 MiB  setores 209717248-210331647 tipo EF00  PARTUUID=00000000-0000-0000-0000-000000000002
+  #3   MSR      -          16 MiB  setores 210331648-210364415 tipo 0C01  PARTUUID=00000000-0000-0000-0000-000000000003
+  #4   GAMEWIN  NTFS      200 GiB  setores 210364416-629794815 tipo 0700  PARTUUID=00000000-0000-0000-0000-000000000004
+  #5   WPSETUP  FAT32       7 GiB  setores 629794816-644474879 tipo 0700  PARTUUID=00000000-0000-0000-0000-000000000005
+  #6   GAMES    NTFS      500 GiB  setores 644474880-1693050879 tipo 0700  PARTUUID=00000000-0000-0000-0000-000000000006
+
+Biblioteca: partição GAMES nova de 500 GiB
+
+Imagem do Windows
+  ISO: /isos/win11.iso
+  Windows 11 Pro (índice 2 de sources/install.wim, WIM), idiomas: pt-BR
+  WPSETUP: 7 GiB (WinPE + imagem + 512 MiB, arredondado)
+
+Hardware e firmware
+  [ok  ] firmware UEFI: o Linux deu boot em modo UEFI
+  [ok  ] ordem de boot: o Linux (Boot0001 "Linux Boot Manager") é o primeiro
+  [ok  ] TPM 2.0: TPM 2.0 presente
+  [info] Secure Boot: suportado e desligado
+  [ok  ] processador: AMD Ryzen 7 5700X3D 8-Core Processor
+  [ok  ] Intel VMD: nenhum controlador VMD ativo
+
+Comandos da fase 2 (rodados pelo winplay-helper)
+  $ sgdisk --new=2:209717248:210331647 --typecode=2:EF00 --partition-guid=2:00000000-0000-0000-0000-000000000002 --change-name=2:ESP --new=3:210331648:210364415 --typecode=3:0C01 --partition-guid=3:00000000-0000-0000-0000-000000000003 --change-name=3:MSR --new=4:210364416:629794815 --typecode=4:0700 --partition-guid=4:00000000-0000-0000-0000-000000000004 --change-name=4:GAMEWIN --new=5:629794816:644474879 --typecode=5:0700 --partition-guid=5:00000000-0000-0000-0000-000000000005 --change-name=5:WPSETUP --new=6:644474880:1693050879 --typecode=6:0700 --partition-guid=6:00000000-0000-0000-0000-000000000006 --change-name=6:GAMES /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+  $ partx --add --nr 2 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+  $ partx --add --nr 3 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+  $ partx --add --nr 4 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+  $ partx --add --nr 5 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+  $ partx --add --nr 6 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+  $ udevadm settle
+  $ mkfs.fat -F 32 -n ESP /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000002
+  $ mkfs.ntfs --quick --label GAMEWIN /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000004
+  $ mkfs.fat -F 32 -n WPSETUP /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000005
+  $ mkfs.ntfs --quick --label GAMES /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000006
+
+Arquivos winplay.marker
+  ESP: {"install_id":"00000000-0000-0000-0000-000000000001","role":"esp","partuuid":"00000000-0000-0000-0000-000000000002","criado_por_winplay":true}
+  GAMEWIN: {"install_id":"00000000-0000-0000-0000-000000000001","role":"target","partuuid":"00000000-0000-0000-0000-000000000004","criado_por_winplay":true}
+  WPSETUP: {"install_id":"00000000-0000-0000-0000-000000000001","role":"setup","partuuid":"00000000-0000-0000-0000-000000000005","criado_por_winplay":true}
+  GAMES: {"install_id":"00000000-0000-0000-0000-000000000001","role":"games","partuuid":"00000000-0000-0000-0000-000000000006","criado_por_winplay":true}
+
+Plano válido.
+Para executar, a confirmação vai pedir o label `GAMEWIN` e o tamanho `200G` da partição a formatar.

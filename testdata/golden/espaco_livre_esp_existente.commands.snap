@@ -1,0 +1,10 @@
+---
+source: crates/winplay-core/tests/plan.rs
+expression: value
+---
+sgdisk --new=3:1050675200:1470105599 --typecode=3:0700 --partition-guid=3:00000000-0000-0000-0000-000000000002 --change-name=3:GAMEWIN --new=4:1470105600:1484785663 --typecode=4:0700 --partition-guid=4:00000000-0000-0000-0000-000000000003 --change-name=4:WPSETUP /dev/disk/by-id/nvme-Samsung_SSD_980_1TB_S64ANS0T000001
+partx --add --nr 3 /dev/disk/by-id/nvme-Samsung_SSD_980_1TB_S64ANS0T000001
+partx --add --nr 4 /dev/disk/by-id/nvme-Samsung_SSD_980_1TB_S64ANS0T000001
+udevadm settle
+mkfs.ntfs --quick --label GAMEWIN /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000002
+mkfs.fat -F 32 -n WPSETUP /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000003

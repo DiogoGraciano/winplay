@@ -1,0 +1,4 @@
+# A GPUI acompanha o Rust estável recente, então o toolchain fica fixado (spec, seção 15).
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

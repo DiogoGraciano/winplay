@@ -1,0 +1,15 @@
+---
+source: crates/winplay-core/tests/plan.rs
+expression: value
+---
+sgdisk --new=2:209717248:210331647 --typecode=2:EF00 --partition-guid=2:00000000-0000-0000-0000-000000000002 --change-name=2:ESP --new=3:210331648:210364415 --typecode=3:0C01 --partition-guid=3:00000000-0000-0000-0000-000000000003 --change-name=3:MSR --new=4:210364416:629794815 --typecode=4:0700 --partition-guid=4:00000000-0000-0000-0000-000000000004 --change-name=4:GAMEWIN --new=5:629794816:644474879 --typecode=5:0700 --partition-guid=5:00000000-0000-0000-0000-000000000005 --change-name=5:WPSETUP --new=6:644474880:1693050879 --typecode=6:0700 --partition-guid=6:00000000-0000-0000-0000-000000000006 --change-name=6:GAMES /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+partx --add --nr 2 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+partx --add --nr 3 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+partx --add --nr 4 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+partx --add --nr 5 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+partx --add --nr 6 /dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_WD000002
+udevadm settle
+mkfs.fat -F 32 -n ESP /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000002
+mkfs.ntfs --quick --label GAMEWIN /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000004
+mkfs.fat -F 32 -n WPSETUP /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000005
+mkfs.ntfs --quick --label GAMES /dev/disk/by-partuuid/00000000-0000-0000-0000-000000000006

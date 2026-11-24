@@ -1,0 +1,177 @@
+//! `winplay`: CLI fino sobre o `winplay-core` (spec, seções 2 e 5).
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+use clap::{Args, Parser, Subcommand};
+use winplay_core::Env;
+use winplay_core::config::{self, Config};
+use winplay_core::doctor::{self, Status};
+use winplay_core::exec::{RealHost, SystemExecutor};
+use winplay_core::plan::{self, PlanOptions, RandomIds};
+use winplay_core::stage::iso::UdisksIso;
+
+#[derive(Parser)]
+#[command(
+    name = "winplay",
+    version,
+    about = "Instala, a partir do Linux, um Windows enxuto para jogos e abre jogos nele com um comando"
+)]
+struct Cli {
+    /// Arquivo de configuração (padrão: ~/.config/winplay/winplay.yaml).
+    #[arg(long, global = true, value_name = "ARQUIVO")]
+    config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Cria o winplay.yaml a partir do exemplo.
+    Init {
+        /// Sobrescreve um winplay.yaml existente.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Valida a configuração e mostra exatamente o que será feito. Nunca escreve nada.
+    Plan(PlanArgs),
+    /// Confere dependências, firmware, TPM, Secure Boot, CPU, relógio e Vulkan.
+    Doctor {
+        /// Saída em JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Args)]
+struct PlanArgs {
+    /// Aceita disco removível ou USB.
+    #[arg(long)]
+    allow_removable: bool,
+    /// Aceita uma ESP existente que já tem outro Windows.
+    #[arg(long)]
+    share_esp_with_windows: bool,
+    /// Em `particao-existente`, apaga o sistema de arquivos atual da partição.
+    #[arg(long)]
+    wipe: bool,
+    /// Saída em JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+fn main() -> ExitCode {
+    if rustix::process::geteuid().is_root() {
+        eprintln!(
+            "winplay: não rode como root. As operações privilegiadas passam pelo winplay-helper, via pkexec."
+        );
+        return ExitCode::from(2);
+    }
+    let cli = Cli::parse();
+    let config_path = cli
+        .config
+        .clone()
+        .unwrap_or_else(config::default_config_path);
+    let result = match cli.command {
+        Command::Init { force } => init(&config_path, force),
+        Command::Plan(args) => plan(&config_path, &args),
+        Command::Doctor { json } => doctor(json),
+    };
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("winplay: {e:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn init(path: &Path, force: bool) -> Result<ExitCode> {
+    if path.exists() && !force {
+        bail!(
+            "{} já existe (use --force para sobrescrever)",
+            path.display()
+        );
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("criando {}", dir.display()))?;
+    }
+    std::fs::write(path, config::EXAMPLE)
+        .with_context(|| format!("gravando {}", path.display()))?;
+    println!("Criado {} a partir do exemplo.", path.display());
+    println!("(O assistente gráfico chega com o winplay-gui, no M6.)");
+    println!();
+    println!("Preencha pelo menos:");
+    println!(
+        "  alvo.disco       disco alvo, por /dev/disk/by-id/ (liste com `ls -l /dev/disk/by-id/`)"
+    );
+    println!("  alvo.modo        espaco-livre, particao-existente ou disco-inteiro");
+    println!("  alvo.tamanho     tamanho da partição do Windows (modo espaco-livre)");
+    println!("  alvo.esp         nova (SSD só do Windows) ou existente (mesmo disco do Linux)");
+    println!("  windows.iso      ISO oficial do Windows 11");
+    println!("  windows.edicao   nome exato da edição (ex.: Windows 11 Pro)");
+    println!("  windows.usuario  conta local do Windows");
+    println!();
+    println!("Depois rode `winplay plan` para conferir.");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn plan(path: &Path, args: &PlanArgs) -> Result<ExitCode> {
+    let config = Config::load(path)?;
+    let env = Env {
+        exec: &SystemExecutor,
+        host: &RealHost,
+    };
+    let options = PlanOptions {
+        allow_removable: args.allow_removable,
+        share_esp_with_windows: args.share_esp_with_windows,
+        wipe: args.wipe,
+    };
+    let plan = plan::build(env, &UdisksIso { env }, &config, options, &mut RandomIds);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&plan)?);
+    } else {
+        print!("{}", plan::render_text(&plan));
+    }
+    Ok(if plan.is_executable() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+fn doctor(json: bool) -> Result<ExitCode> {
+    let env = Env {
+        exec: &SystemExecutor,
+        host: &RealHost,
+    };
+    let checks = doctor::run(env);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&checks)?);
+    } else {
+        for c in &checks {
+            let mark = match c.status {
+                Status::Ok => "ok   ",
+                Status::Info => "info ",
+                Status::Aviso => "aviso",
+                Status::Erro => "ERRO ",
+            };
+            println!("[{mark}] {}: {}", c.title, c.detail);
+            if let Some(h) = &c.hint
+                && c.status != Status::Ok
+            {
+                println!("        dica: {h}");
+            }
+        }
+        let errors = checks.iter().filter(|c| c.status == Status::Erro).count();
+        let warnings = checks.iter().filter(|c| c.status == Status::Aviso).count();
+        println!();
+        println!("{errors} erro(s), {warnings} aviso(s).");
+    }
+    Ok(if doctor::has_errors(&checks) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}

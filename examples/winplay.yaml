@@ -1,0 +1,55 @@
+# Configuração do winplay. Referência completa: docs/spec.md, seção 4.
+# Copie para ~/.config/winplay/winplay.yaml (ou rode `winplay init`) e ajuste.
+
+alvo:
+  # Caminho estável do disco. Liste com: ls -l /dev/disk/by-id/
+  disco: /dev/disk/by-id/nvme-EXEMPLO_SSD_1TB_S000000000000
+  # espaco-livre | particao-existente | disco-inteiro
+  modo: espaco-livre
+  tamanho: 200G
+  # nova (recomendado num SSD só para o Windows) | existente (mesmo disco do Linux)
+  esp: nova
+
+windows:
+  iso: ~/Downloads/Win11_BrazilianPortuguese_x64.iso
+  edicao: Windows 11 Pro
+  idioma: pt-BR
+  teclado: pt-BR
+  fuso: E. South America Standard Time
+  # chave: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
+  usuario: jogador
+  # prompt (pergunta na instalação) | vazia. A senha nunca fica neste arquivo.
+  senha: prompt
+  computador: GAMEPC
+  # rede:
+  #   wifi:
+  #     ssid: MinhaRede
+  #     senha: prompt
+  # Drivers carregados no WinPE (ex.: Intel VMD/RST) e injetados no Windows.
+  # drivers: ~/winplay-drivers
+
+debloat:
+  # minimo | gamer | agressivo
+  perfil: gamer
+
+apps:
+  - winget: Valve.Steam
+  - winget: Discord.Discord
+
+jogos:
+  - nome: pubg
+    steam_id: 578080
+    processo: TslGame
+    autostart: false
+
+biblioteca:
+  # criar | /dev/disk/by-partuuid/...
+  particao: criar
+  tamanho: 300G
+
+sessao:
+  # reboot | hibernate
+  retorno: reboot
+  # desktop | steam-bigpicture
+  shell: desktop
+  validade: 30m

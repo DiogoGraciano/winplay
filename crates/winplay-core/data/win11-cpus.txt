@@ -1,0 +1,30 @@
+# Processadores aceitos pela checagem de CPU do winplay (spec, seção 4, regra 8).
+#
+# Uma expressão regular por linha, comparada com o "model name" do /proc/cpuinfo.
+#
+# ATENÇÃO: esta é uma aproximação por geração das listas publicadas pela Microsoft
+# ("Windows 11 supported Intel/AMD processors"): Intel Core de 8ª geração em diante e
+# AMD Zen+ (Ryzen 2000) em diante. Ela precisa ser trocada pela lista exata, modelo a
+# modelo, antes da primeira versão pública. Se um processador suportado for rejeitado,
+# a correção é aqui.
+
+# Intel Core i3/i5/i7/i9 de 8ª e 9ª geração (4 dígitos) e de 10ª a 14ª (10xxx a 14xxx, 1xxx móveis).
+Intel\(R\) Core\(TM\) i[3579]-[89]\d{3}
+Intel\(R\) Core\(TM\) i[3579]-1[0-4]\d{2,3}
+# Core Ultra e Core 3/5/7 (Series 1 e 2).
+Intel\(R\) Core\(TM\) Ultra
+Intel\(R\) Core\(TM\) [3579] \d{3}
+# Pentium Gold/Silver, Celeron e Processor N de 8ª geração em diante.
+Intel\(R\) Pentium\(R\) (Gold|Silver)
+Intel\(R\) Celeron\(R\) (N4[0-9]{3}|N5[0-9]{3}|N6[0-9]{3}|[3-7][0-9]{3}[A-Z]*)
+Intel\(R\) (Processor|Core\(TM\) i3) N\d{2,3}
+# Xeon de 2ª geração Scalable em diante e linhas W/E recentes.
+Intel\(R\) Xeon\(R\) (Gold|Silver|Bronze|Platinum|W-|E-2[2-9])
+
+# AMD Ryzen 2000 em diante (Ryzen 1000 é Zen 1 e não é suportado).
+AMD Ryzen (3|5|7|9)( PRO)? [2-9]\d{3}
+AMD Ryzen AI
+AMD Ryzen Z\d
+AMD Ryzen Threadripper( PRO)? [2-9]\d{3}
+AMD Athlon( Gold| Silver| PRO)? 3\d{3}
+AMD EPYC

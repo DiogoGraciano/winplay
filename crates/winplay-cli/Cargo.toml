@@ -1,0 +1,21 @@
+[package]
+name = "winplay-cli"
+description = "CLI do winplay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "winplay"
+path = "src/main.rs"
+
+[dependencies]
+winplay-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
