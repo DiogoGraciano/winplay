@@ -133,6 +133,9 @@ impl Render for AppView {
                 div()
                     .id("content")
                     .flex_1()
+                    // Sem isto, o painel cresce até a largura do conteúdo e o
+                    // texto passa da borda em vez de quebrar a linha.
+                    .min_w_0()
                     .h_full()
                     .overflow_y_scroll()
                     .p_4()
