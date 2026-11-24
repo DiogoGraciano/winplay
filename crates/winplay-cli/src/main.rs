@@ -241,7 +241,16 @@ fn doctor(json: bool) -> Result<ExitCode> {
         exec: &SystemExecutor,
         host: &RealHost,
     };
-    let checks = doctor::run(env);
+    let mut checks = doctor::run(env);
+    let installed =
+        winplay_core::state::StateStore::new(winplay_core::state::StateStore::default_dir())
+            .load()
+            .ok()
+            .flatten()
+            .is_some_and(|s| s.fase == winplay_core::state::Fase::Finalizado);
+    if installed {
+        checks.extend(doctor::installed(env));
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&checks)?);
     } else {

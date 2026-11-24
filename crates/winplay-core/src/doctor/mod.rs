@@ -386,6 +386,37 @@ pub fn vulkan(env: Env<'_>) -> Check {
     }
 }
 
+/// Checagens que só fazem sentido com o Windows instalado.
+pub fn installed(env: Env<'_>) -> Vec<Check> {
+    vec![passwordless_play(env)]
+}
+
+/// O `play` sem senha depende da regra polkit do `doctor --fix` (spec, seção 11).
+/// O `pkcheck` responde pelo código de saída, sem texto traduzido.
+pub fn passwordless_play(env: Env<'_>) -> Check {
+    let title = "jogar sem senha";
+    let pid = std::process::id().to_string();
+    let cmd = crate::exec::Cmd::probe(
+        "pkcheck",
+        ["--action-id", "org.winplay.session", "--process"],
+    )
+    .arg(pid);
+    match env.exec.run(&cmd) {
+        Ok(out) if out.success() => Check::new("polkit", title, Status::Ok, "a regra polkit libera o play"),
+        // 127: a ação org.winplay.session não existe (pacote não instalado).
+        Ok(out) if out.status == 127 => Check::new(
+            "polkit",
+            title,
+            Status::Erro,
+            "a ação polkit do winplay não está instalada",
+        )
+        .hint("instale o winplay pelo pacote (ele instala /usr/share/polkit-1/actions/org.winplay.policy)"),
+        Ok(_) => Check::new("polkit", title, Status::Aviso, "o play vai pedir a senha de administrador")
+            .hint("rode `winplay doctor --fix` uma vez"),
+        Err(e) => Check::new("polkit", title, Status::Aviso, format!("não foi possível consultar o polkit: {e}")),
+    }
+}
+
 pub fn has_errors(checks: &[Check]) -> bool {
     checks.iter().any(|c| c.status == Status::Erro)
 }
