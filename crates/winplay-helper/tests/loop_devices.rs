@@ -10,6 +10,8 @@
 //! sudo target/debug/deps/loop_devices-<hash> --ignored --nocapture
 //! ```
 
+#![allow(clippy::unwrap_used)] // arquivo só de teste
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
