@@ -127,7 +127,13 @@ const DEPENDENCIES: &[Dependency] = &[
         program: "udisksctl",
         package: "udisks2",
         required: true,
-        why: "montar a ISO e as partições sem root",
+        why: "montar partições sem root",
+    },
+    Dependency {
+        program: "7z",
+        package: "7zip (Debian: 7zip ou p7zip-full)",
+        required: true,
+        why: "ler a ISO do Windows sem root",
     },
     Dependency {
         program: "steamcmd",

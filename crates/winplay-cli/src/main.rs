@@ -10,7 +10,7 @@ use winplay_core::config::{self, Config};
 use winplay_core::doctor::{self, Status};
 use winplay_core::exec::{RealHost, SystemExecutor};
 use winplay_core::plan::{self, PlanOptions, RandomIds};
-use winplay_core::stage::iso::UdisksIso;
+use winplay_core::stage::iso::SevenZipIso;
 
 #[derive(Parser)]
 #[command(
@@ -128,7 +128,7 @@ fn plan(path: &Path, args: &PlanArgs) -> Result<ExitCode> {
         share_esp_with_windows: args.share_esp_with_windows,
         wipe: args.wipe,
     };
-    let plan = plan::build(env, &UdisksIso { env }, &config, options, &mut RandomIds);
+    let plan = plan::build(env, &SevenZipIso { env }, &config, options, &mut RandomIds);
     if args.json {
         println!("{}", serde_json::to_string_pretty(&plan)?);
     } else {
