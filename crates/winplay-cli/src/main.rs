@@ -3,6 +3,7 @@
 mod install;
 mod prompt;
 mod session;
+mod sync;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -74,6 +75,14 @@ enum Command {
         #[arg(long)]
         agora: bool,
     },
+    /// Baixa ou atualiza jogos pela Steam na biblioteca compartilhada.
+    Sync {
+        /// Só este jogo (padrão: todos os de `jogos`).
+        jogo: Option<String>,
+        /// Faz o login na Steam (uma vez, com Steam Guard).
+        #[arg(long, value_name = "USUARIO", conflicts_with = "jogo")]
+        login: Option<String>,
+    },
     /// (Re)cria os atalhos .desktop dos jogos.
     Shortcuts,
     /// Remove a instalação: entradas de boot e as partições criadas pelo winplay.
@@ -137,6 +146,10 @@ fn main() -> ExitCode {
         Command::Status { windows } => install::status(windows),
         Command::Play { jogo, agora } => session::play(&config_path, Some(&jogo), agora),
         Command::Windows { agora } => session::play(&config_path, None, agora),
+        Command::Sync { jogo, login } => match login {
+            Some(user) => sync::login(&user),
+            None => sync::sync(&config_path, jogo.as_deref()),
+        },
         Command::Shortcuts => session::shortcuts(&config_path),
         Command::Uninstall => session::uninstall(),
         Command::Doctor { json, fix } => {

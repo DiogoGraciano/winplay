@@ -17,6 +17,7 @@ pub mod render;
 pub mod session;
 pub mod stage;
 pub mod state;
+pub mod steam;
 
 pub use issue::{Issue, Severity};
 

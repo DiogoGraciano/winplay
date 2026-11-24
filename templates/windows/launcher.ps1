@@ -59,6 +59,65 @@ function Test-ProcessoAtivo {
     return (@(Get-Process -Name $Nome -ErrorAction SilentlyContinue).Count -gt 0)
 }
 
+# Registra G:\SteamLibrary no libraryfolders.vdf da Steam, com a Steam fechada,
+# para ela achar os jogos baixados pelo Linux (spec, secao 10). (a validar no M4)
+function Register-BibliotecaSteam {
+    $biblioteca = 'G:\SteamLibrary'
+    if (-not (Test-Path -LiteralPath $biblioteca)) { return }
+    $steamDir = $null
+    foreach ($chave in @('HKCU:\Software\Valve\Steam', 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam')) {
+        try {
+            $p = Get-ItemProperty -LiteralPath $chave -ErrorAction Stop
+            if ($p.PSObject.Properties['SteamPath']) { $steamDir = [string]$p.SteamPath }
+            elseif ($p.PSObject.Properties['InstallPath']) { $steamDir = [string]$p.InstallPath }
+        } catch { }
+        if ($steamDir) { break }
+    }
+    if (-not $steamDir) { Write-Log 'Steam nao encontrada; biblioteca nao registrada.'; return }
+    $steamDir = $steamDir -replace '/', '\'
+    $vdf = Join-Path $steamDir 'steamapps\libraryfolders.vdf'
+    if (-not (Test-Path -LiteralPath $vdf)) {
+        Write-Log 'libraryfolders.vdf ausente (a Steam nunca abriu); biblioteca nao registrada.'
+        return
+    }
+    $escapado = $biblioteca.Replace('\', '\\')
+    $texto = [System.IO.File]::ReadAllText($vdf)
+    if ($texto.IndexOf('"' + $escapado + '"', [StringComparison]::OrdinalIgnoreCase) -ge 0) { return }
+    # A Steam regrava o arquivo ao sair: precisa estar fechada antes da edicao.
+    if (Get-Process -Name steam -ErrorAction SilentlyContinue) {
+        Start-Process -FilePath (Join-Path $steamDir 'steam.exe') -ArgumentList '-shutdown'
+        $limite = (Get-Date).AddSeconds(60)
+        while ((Get-Process -Name steam -ErrorAction SilentlyContinue) -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 2 }
+        if (Get-Process -Name steam -ErrorAction SilentlyContinue) {
+            Write-Log 'A Steam nao fechou em 60 s; biblioteca nao registrada.'
+            return
+        }
+        $texto = [System.IO.File]::ReadAllText($vdf)
+    }
+    $proximo = 0
+    foreach ($m in [regex]::Matches($texto, '(?m)^\t"(\d+)"\s*$')) {
+        $n = [int]$m.Groups[1].Value
+        if ($n -ge $proximo) { $proximo = $n + 1 }
+    }
+    $fim = $texto.LastIndexOf('}')
+    if ($fim -lt 0) { Write-Log 'libraryfolders.vdf em formato inesperado; biblioteca nao registrada.'; return }
+    $nl = "`n"
+    if ($texto.Contains("`r`n")) { $nl = "`r`n" }
+    $t = "`t"
+    $q = '"'
+    $entrada = $t + $q + $proximo + $q + $nl + $t + '{' + $nl +
+        $t + $t + '"path"' + $t + $t + $q + $escapado + $q + $nl +
+        $t + $t + '"label"' + $t + $t + '""' + $nl +
+        $t + $t + '"contentid"' + $t + $t + '"0"' + $nl +
+        $t + $t + '"totalsize"' + $t + $t + '"0"' + $nl +
+        $t + $t + '"apps"' + $nl + $t + $t + '{' + $nl + $t + $t + '}' + $nl +
+        $t + '}' + $nl
+    Copy-Item -LiteralPath $vdf -Destination ($vdf + '.winplay.bak') -Force
+    [System.IO.File]::WriteAllText($vdf, $texto.Substring(0, $fim) + $entrada + $texto.Substring($fim),
+        (New-Object System.Text.UTF8Encoding $false))
+    Write-Log ('Biblioteca ' + $biblioteca + ' registrada na Steam (indice ' + $proximo + ').')
+}
+
 function Show-AvisoDeRetorno {
     # Escreve return-pending, agenda shutdown /r /t 30 e mostra o aviso com o botao Cancelar.
     try { [System.IO.File]::WriteAllText($script:ArqRetorno, (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'), $script:Utf8SemBom) }
@@ -210,6 +269,12 @@ try {
     if (-not (Remove-ArquivoSeExiste $arqSessao)) {
         Write-Log 'Nao consegui apagar o session.json; abortando para nao entrar em laco.'
         exit 0
+    }
+
+    # --- Biblioteca compartilhada: a Steam precisa conhecer G:\SteamLibrary ---
+    if ([bool](Get-Opt $cfg 'tem_games' $false)) {
+        try { Register-BibliotecaSteam }
+        catch { Write-Log ('Falha ao registrar a biblioteca: ' + $_.Exception.Message) }
     }
 
     # --- Passo 3: abre o jogo ---
