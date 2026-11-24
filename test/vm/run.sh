@@ -141,6 +141,14 @@ pull_logs() {
     MTOOLS_SKIP_CHECK=1 mcopy -n -s -i "$DIR/disk.img@@$((S_SETUP * 512))" ::winplay/logs/ "$DIR/logs/" 2>/dev/null || true
 }
 
+# No produto, o WinPE roda uma vez só, pelo BootNext que o Linux agenda. Na VM não
+# há Linux: a opção de boot automática do OVMF pega o primeiro \EFI\BOOT\BOOTX64.EFI
+# do disco, que é o da WPSETUP. Depois que o deploy grava "aplicado", o loader da
+# WPSETUP é renomeado na imagem, e o firmware passa a achar o do Windows na ESP.
+disable_setup_loader() {
+    MTOOLS_SKIP_CHECK=1 mren -i "$DIR/disk.img@@$((S_SETUP * 512))" ::/efi/boot/bootx64.efi ::/efi/boot/bootx64.off 2>/dev/null || true
+}
+
 boot=0
 while [ $boot -lt "$BOOTS" ]; do
     boot=$((boot + 1))
@@ -157,8 +165,12 @@ while [ $boot -lt "$BOOTS" ]; do
         -display none -monitor unix:"$DIR/monitor.sock",server,nowait \
         -no-reboot || true
     pkill -f "swtpm socket --tpmstate dir=$DIR/tpm" || true
-    s=$(status)
+    # O PowerShell grava JSON com espaços e quebras de linha; compara sem eles.
+    s=$(status | tr -d ' \t\n\r' | sed 's/^\xef\xbb\xbf//')
     log "status: ${s:-(nenhum)}"
+    case "$s" in
+        *'"fase":"aplicado"'*) disable_setup_loader ;;
+    esac
     case "$s" in
         *'"fase":"provisionado"'*) pull_logs; log "OK: Windows instalado e provisionado. Logs em $DIR/logs"; exit 0 ;;
         *'"fase":"erro"'*) pull_logs; log "FALHA: o Windows gravou erro. Logs em $DIR/logs"; exit 1 ;;

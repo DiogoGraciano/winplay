@@ -123,10 +123,20 @@ function Set-FalhaParcial {
     $script:FalhaParcial = $Mensagem
 }
 
+# Chaves que o Windows bloqueou (ex.: o driver UCPD do 24H2 protege algumas chaves do
+# Explorer contra o PowerShell). Uma chave bloqueada nao derruba a etapa inteira.
+$script:PoliticasBloqueadas = New-Object System.Collections.Generic.List[string]
+
 function Set-PoliticaDword {
     param([string]$Caminho, [string]$Nome, [int]$Valor)
-    if (-not (Test-Path -LiteralPath $Caminho)) { New-Item -Path $Caminho -Force | Out-Null }
-    New-ItemProperty -LiteralPath $Caminho -Name $Nome -PropertyType DWord -Value $Valor -Force | Out-Null
+    try {
+        if (-not (Test-Path -LiteralPath $Caminho)) { New-Item -Path $Caminho -Force -ErrorAction Stop | Out-Null }
+        New-ItemProperty -LiteralPath $Caminho -Name $Nome -PropertyType DWord -Value $Valor -Force -ErrorAction Stop | Out-Null
+    }
+    catch {
+        Write-Log ('Aviso: nao foi possivel gravar ' + $Caminho + '\' + $Nome + ': ' + $_.Exception.Message)
+        $script:PoliticasBloqueadas.Add($Nome)
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -319,13 +329,15 @@ function Remove-ArquivosSensiveis {
             Remove-Item -Force -ErrorAction SilentlyContinue
     }
     catch { $null = $_ }
-    foreach ($d in @((Join-Path $win 'Panther\UnattendGC'), (Join-Path $win 'Panther\Unattend'), $script:DirSegredos)) {
+    # Panther\UnattendGC so tem logs do Setup, sem a senha (visto no teste em VM), e e
+    # protegido pelo sistema: nao entra na limpeza.
+    foreach ($d in @((Join-Path $win 'Panther\Unattend'), $script:DirSegredos)) {
         if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
     }
     foreach ($f in @((Join-Path $win 'Sysprep\unattend.xml'), (Join-Path $win 'System32\Sysprep\unattend.xml'), (Join-Path $win 'System32\Sysprep\Unattend.xml'))) {
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
-    foreach ($c in @((Join-Path $win 'Panther\unattend.xml'), (Join-Path $win 'Panther\UnattendGC'), (Join-Path $win 'Panther\Unattend'),
+    foreach ($c in @((Join-Path $win 'Panther\unattend.xml'), (Join-Path $win 'Panther\Unattend'),
             (Join-Path $win 'System32\Sysprep\unattend.xml'), $script:DirSegredos)) {
         if (Test-Path -LiteralPath $c) { $sobrou.Add($c) }
     }
@@ -687,7 +699,8 @@ function Invoke-PassoDebloat {
     Set-PoliticaDword 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' 'DisableAIDataAnalysis' 1
     # Widgets
     Set-PoliticaDword 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests' 0
-    Set-PoliticaDword 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarDa' 0
+    # TaskbarDa (botao de Widgets) e protegido pelo UCPD no 24H2; a politica acima ja
+    # desliga os Widgets pelo caminho oficial.
     # Sugestoes, anuncios e apps promovidos
     Set-PoliticaDword 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures' 1
     Set-PoliticaDword 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableSoftLanding' 1
@@ -717,6 +730,9 @@ function Invoke-PassoDebloat {
             $extra = ' OneDrive: codigo ' + $r.Codigo + '.'
         }
         else { $extra = ' OneDrive ja ausente.' }
+    }
+    if ($script:PoliticasBloqueadas.Count -gt 0) {
+        $extra += ' Chaves bloqueadas pelo Windows: ' + ($script:PoliticasBloqueadas -join ', ') + '.'
     }
     return ('perfil ' + $perfil + ': ' + $removidos + ' removido(s), ' + $pulados + ' preservado(s), ' + $falhas + ' falha(s) ignorada(s).' + $extra)
 }

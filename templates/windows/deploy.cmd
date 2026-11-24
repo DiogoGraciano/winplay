@@ -145,11 +145,13 @@ for %%f in (provision.ps1 launcher.ps1 update-guard.ps1 winplay.json install_id.
 if exist "%WP%\secret\" (
     call :log "copiando secret\ e restringindo o ACL"
     mkdir "W:\winplay\secret" >nul 2>&1
-    rem Restringe a pasta ANTES de copiar, para os arquivos ja nascerem protegidos.
-    call :lock_secret ""
+    rem Restringe a pasta ANTES de copiar: os arquivos herdam a permissao dela. Nao
+    rem reaplicar com /T: nos arquivos, o icacls tira a heranca e recusa as flags
+    rem (OI)(CI), e o arquivo fica sem nenhuma permissao, nem para administrador
+    rem (visto no teste em VM).
+    call :lock_secret
     xcopy "%WP%\secret\*" "W:\winplay\secret\" /e /i /y /h /r /q >>"%LOG%" 2>&1
     if not "%ERRORLEVEL%"=="0" call :die "falha ao copiar secret"
-    call :lock_secret "/T"
 )
 
 rem --- Passo 9: bcdboot (sem /addlast) ----------------------------------------
@@ -291,7 +293,7 @@ goto :eof
 
 rem Acesso so para SYSTEM e Administradores (por SID: os nomes mudam com o idioma).
 :lock_secret
-icacls W:\winplay\secret /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %~1 >>"%LOG%" 2>&1
+icacls W:\winplay\secret /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >>"%LOG%" 2>&1
 if not "%ERRORLEVEL%"=="0" call :die "falha ao restringir o ACL de secret"
 goto :eof
 
