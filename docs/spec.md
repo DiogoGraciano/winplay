@@ -65,7 +65,7 @@ Componentes:
   - `winplay` (CLI, clap): os mesmos comandos para scripts, atalhos `.desktop`, testes e uso sem sessão gráfica.
   - A GUI chama o core diretamente, nunca o CLI por subprocesso. Os dois rodam sem privilégios.
 - **Helpers privilegiados** (`winplay-helper` e `winplay-helper-session`): binários Rust pequenos que fazem as operações de root (seção 11). Não dependem do `winplay-core` nem da GPUI, só do `winplay-proto` (tipos e validação compartilhados), para que o código que roda como root seja pequeno e auditável. O core monta o plano; o helper recebe o plano e revalida tudo por conta própria.
-- **Payload Windows**: arquivos gerados a partir de `templates/windows/` e copiados para a partição de setup. Rodam sozinhos no WinPE, no specialize/OOBE e no primeiro logon.
+- **Payload Windows**: arquivos de `templates/windows/`, embutidos no binário e gravados no `boot.wim` da partição de setup. Rodam sozinhos no WinPE, no specialize/OOBE e no primeiro logon. Os scripts (`deploy.cmd`, `provision.ps1`, `launcher.ps1`, `update-guard.ps1`) são estáticos: nenhum valor do YAML é interpolado neles, o que elimina injeção de comando. Eles leem `winplay.json`, `install_id.txt` e `tem_games.txt`, que o Linux gera. Só o `unattend.xml` e o `wifi.xml` são templates (minijinja, com escape de XML).
 - **Canal de comunicação**: um volume que os dois sistemas leem e escrevem, com a pasta `winplay/` contendo status, logs e o arquivo de sessão.
   - Durante a instalação (fases 5 a 7) o canal é a **WPSETUP** (FAT32). Ela sempre existe nessa fase, e o Linux a lê sem driver NTFS e sem risco de volume sujo.
   - Depois do finalize, o canal é a pasta `winplay/` da **GAMES** (NTFS) ou, se não existir GAMES, a pasta `C:\winplay\` da GAMEWIN (seção 17, questão 3).
@@ -219,7 +219,7 @@ As fases vêm em ordem. Cada uma é idempotente e verificável.
 
 Detalhes da fase 2: o kernel não relê a tabela de partições de um disco em uso (`BLKRRPART` falha), então as partições novas são registradas com `partx --add`, que usa `BLKPG`. Depois, cada uma é resolvida pelo PARTUUID gerado no plano, nunca pelo número.
 
-Detalhes da fase 3: a ISO é lida sem root, com um leitor que suporte UDF, porque o `install.wim` costuma passar de 4 GB e só existe na parte UDF da ISO (ex.: `7z x` ou `udisksctl loop-setup` + montagem via udisks). A WPSETUP é montada pelo helper ou via udisks.
+Detalhes da fase 3: a ISO é lida sem root com o `7z`, que entende UDF, porque o `install.wim` costuma passar de 4 GB e só existe na parte UDF da ISO. O `udisksctl loop-setup` foi descartado: fora de uma sessão gráfica com agente polkit (SSH, serviço), ele pede autorização e falha. No `plan`, o cabeçalho e o XML de metadados do WIM são lidos direto do fluxo do `7z e -so`, sem gravar nada. Na fase 3, o `7z x` extrai para o cache (`~/.cache/winplay/<install_id>`) só `efi/`, `boot/`, `sources/boot.wim` e a imagem; o cache, que também tem o payload com a senha, é apagado no fim. A WPSETUP é montada pelo helper, com o usuário como dono. Medido com uma ISO real (build 26300, pt-BR): cerca de 10 minutos, quase todos no export, e 7,6 GiB na WPSETUP.
 
 Detalhes da fase 4: o `efibootmgr --create` sem `--create-only` coloca a nova entrada **no início** da `BootOrder`. Isso faria o PC voltar para o WinPE em todo boot, então o uso de `--create-only` é obrigatório e coberto por teste.
 
@@ -247,7 +247,8 @@ Alternativa a avaliar no M1: o wimlib aplica uma imagem direto num volume NTFS a
 
 O `boot.wim` da ISO tem dois índices: 1 (WinPE puro) e 2 (Setup). O winplay usa o índice 1, sem passar pelo Windows Setup:
 
-- `wimlib-imagex update boot.wim 1` adiciona `\Windows\System32\startnet.cmd` e `\winplay\*`. O `startnet.cmd` chama `wpeinit` e depois `X:\winplay\deploy.cmd`.
+- `wimlib-imagex update boot.wim 1` (comandos pelo stdin) adiciona `\Windows\System32\startnet.cmd` e `\winplay\*`. O `startnet.cmd` chama `wpeinit` e depois `X:\winplay\deploy.cmd`.
+- O que vai em `\winplay\`: `deploy.cmd`, `provision.ps1`, `launcher.ps1`, `update-guard.ps1`, as listas de debloat, `install_id.txt`, `tem_games.txt`, `winplay.json`, `unattend.xml`, `secret\` (`autologon.secret`, `wifi.xml`) e `drivers\`. Os `.ps1` vão byte a byte, com BOM UTF-8 (sem ele, o PowerShell 5.1 lê os acentos como ANSI) e CRLF.
 - `wimlib-imagex info boot.wim 1 --boot` marca o índice 1 como bootável.
 - Os drivers de `windows.drivers` vão para `\winplay\drivers\`. O `deploy.cmd` os carrega no próprio WinPE com `drvload` antes de procurar volumes (sem o driver de VMD/RST, o WinPE nem enxerga o NVMe). Depois, os injeta no sistema aplicado.
 
@@ -342,7 +343,7 @@ Roda a cada logon:
 ## 9. Sessão de jogo (`winplay play`)
 
 1. Valida que o Windows está finalizado e que a entrada UEFI do Windows existe. A entrada é identificada pelo PARTUUID da ESP + caminho `\EFI\Microsoft\Boot\bootmgfw.efi`, nunca pelo nome "Windows Boot Manager", que pode se repetir se houver outro Windows.
-2. Escreve `session.json` na pasta do canal (`winplay/` da GAMES ou, sem GAMES, `winplay/` da GAMEWIN; seção 2): monta, escreve, `sync` e desmonta. Se o NTFS estiver sujo (Windows caiu ou hibernou), o `ntfs3` recusa montar em leitura e escrita. O `play` então para e manda rodar o `doctor`, sem forçar `ntfsfix`.
+2. Escreve `session.json` na pasta do canal (`winplay/` da GAMES ou, sem GAMES, `winplay/` da GAMEWIN; seção 2): monta, escreve, `sync` e desmonta. Quem faz isso é a operação `write-session` do `winplay-helper-session`, sem senha: montar uma partição interna pelo udisks pede senha de administrador por padrão. A operação só aceita um `session.json` validado (nome do jogo, `steam_id`, processo e data) e não monta nada para o usuário. Se o NTFS estiver sujo (Windows caiu ou hibernou), o `ntfs3` recusa montar em leitura e escrita. O `play` então para e manda rodar o `doctor`, sem forçar `ntfsfix`.
 3. Desmonta toda partição NTFS do Windows/GAMES. Falha se alguma estiver em uso, mostrando quem usa.
 4. `efibootmgr --bootnext <entrada do Windows>`, via `winplay-helper-session`, que só aceita a entrada registrada do Windows (seção 11).
 5. `systemctl reboot` ou, se `sessao.retorno: hibernate`, `systemctl hibernate`.
@@ -382,9 +383,13 @@ O `winplay shortcuts` gera um `.desktop` por jogo em `~/.local/share/application
   | `delete-partition` | fase 8 (WPSETUP), `uninstall` | apaga uma partição registrada com `sgdisk -d` + `partx -d` |
   | `remove-esp-dir` | `uninstall` | apaga `\EFI\Microsoft` e o marcador, se o registro diz que foi o winplay que os criou |
   | `install-polkit-rule` | `doctor --fix` | grava a regra polkit do `winplay-helper-session` para o usuário atual |
+  | `write-session` | `play` (helper de sessão) | grava o `session.json` validado no canal e desmonta |
+  | `forget` | `uninstall` | apaga o registro, depois que todas as partições foram removidas |
+
+  A `partition` também marca e registra uma biblioteca existente (`biblioteca.particao` por PARTUUID), com `criado_por_winplay: false`; o `uninstall` nunca a apaga. Se ela estiver noutro disco, o registro guarda o modelo e o serial desse disco. A `remove-entry` do `uninstall` também apaga a entrada do Windows desta instalação.
 - **O helper não confia em arquivos graváveis pelo usuário.** O `state.json` em `~/.local/state` pode ser editado por qualquer processo do usuário. Por isso, ao particionar, o helper grava o próprio registro da instalação em `/var/lib/winplay/<install_id>.json` (root, 0600): disco by-id, modelo, serial e PARTUUIDs criados. Todo subcomando revalida os argumentos contra esse registro **e** contra o marcador na partição. Um marcador sozinho não basta, porque qualquer pendrive que o usuário monta poderia ter um forjado.
 - O `install` e o `uninstall` chamam o helper via `pkexec`. A ação polkit `org.winplay.helper` usa `auth_admin_keep`: a senha é pedida uma vez e vale por alguns minutos (5 min, no padrão do polkit) para as chamadas seguintes do mesmo processo. O `partition` faz a fase 2 inteira numa chamada, para que a formatação nunca dependa dessa janela. Se ela expirar numa fase longa (o export do wimlib, por exemplo), a senha é pedida de novo.
-- O `play` precisa funcionar sem senha. Para isso, o `winplay doctor --fix` instala uma regra polkit que libera só `bootnext` e `umount` de partições registradas, e só para o usuário atual, numa sessão local ativa. Como regras polkit sobre o `pkexec` só enxergam o programa e a linha de comando, os dois subcomandos sem senha ficam num binário separado, `/usr/lib/winplay/winplay-helper-session`, com ação polkit própria (`org.winplay.session`). Isso evita casar a regra por texto da linha de comando. O `bootnext` do `winplay-helper-session` não recebe número de entrada: ele procura no registro do helper a entrada do Windows (PARTUUID da ESP + caminho) e só agenda essa.
+- O `play` precisa funcionar sem senha. Para isso, o `winplay doctor --fix` instala uma regra polkit que libera só `bootnext`, `umount` e `write-session` de partições registradas, e só para o usuário atual, numa sessão local ativa. Como regras polkit sobre o `pkexec` só enxergam o programa e a linha de comando, os subcomandos sem senha (`bootnext` para o Windows, `umount` e `write-session`) ficam num binário separado, `/usr/lib/winplay/winplay-helper-session`, com ação polkit própria (`org.winplay.session`). Isso evita casar a regra por texto da linha de comando. O `bootnext` do `winplay-helper-session` não recebe número de entrada: ele procura no registro do helper a entrada do Windows (PARTUUID da ESP + caminho) e só agenda essa.
 - A 0.1 citava "sudoers" no `doctor`. O mecanismo é **só polkit**, e o `doctor` checa a regra polkit.
 - `systemctl reboot`/`hibernate` não precisam do helper numa sessão local ativa.
 
@@ -465,7 +470,7 @@ crates/
   winplay-helper-session/    helper sem senha (bootnext, umount)
   winplay-proto/             tipos e validação compartilhados entre core e helpers
 templates/windows/           startnet.cmd, deploy.cmd, unattend.xml.j2,
-                             provision.ps1.j2, launcher.ps1, update-guard.ps1,
+                             provision.ps1, launcher.ps1, update-guard.ps1,
                              debloat-keep.txt
                              (embutidos no binário com include_str!/rust-embed)
 packaging/                   polkit, .desktop e ícone da GUI, PKGBUILD/.deb/.rpm
