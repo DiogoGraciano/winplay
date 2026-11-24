@@ -1,0 +1,27 @@
+# winplay - perfil `minimo`: so o lixo de consumo mais obvio.
+# Os perfis sao cumulativos: gamer inclui minimo; agressivo inclui gamer e minimo.
+# Um padrao por linha (curinga -like sobre o nome do pacote Appx). # = comentario.
+# O que casar com debloat-keep.txt nunca e removido.
+
+Microsoft.BingNews
+Microsoft.BingWeather
+Microsoft.BingSearch
+Microsoft.GetHelp
+Microsoft.Getstarted
+Microsoft.MicrosoftOfficeHub
+Microsoft.MicrosoftSolitaireCollection
+Microsoft.WindowsFeedbackHub
+Microsoft.549981C3F5F10      # Cortana
+Microsoft.People
+Microsoft.WindowsMaps
+Microsoft.PowerAutomateDesktop
+Microsoft.Todos
+Microsoft.MicrosoftJournal
+Microsoft.OutlookForWindows
+Microsoft.Windows.DevHome
+Microsoft.Copilot
+Microsoft.Windows.Ai.Copilot.Provider
+Clipchamp.Clipchamp
+MSTeams
+MicrosoftTeams
+MicrosoftCorporationII.MicrosoftFamily

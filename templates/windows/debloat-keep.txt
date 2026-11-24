@@ -1,0 +1,75 @@
+# winplay - lista branca do debloat (spec 8.2, passo 4).
+# Nada que case com estes padroes e removido, nem por perfil, nem por `debloat.remover`.
+# Um padrao por linha, estilo curinga do PowerShell (-like), sem distincao de maiusculas.
+# Linhas com # sao comentarios. Esta lista e coberta por teste no winplay-core.
+
+# --- Winget e Microsoft Store -------------------------------------------------
+# O winget (App Installer) e obrigatorio para os apps do winplay.
+Microsoft.DesktopAppInstaller
+# A Store fica: alguns jogos e o Gaming Services dependem dela.
+Microsoft.WindowsStore
+Microsoft.StorePurchaseApp
+Microsoft.Services.Store.Engagement*
+
+# --- Seguranca e atualizacao --------------------------------------------------
+# Windows Security / Defender (o Defender em si nao e um Appx, o app de interface e).
+Microsoft.SecHealthUI
+Microsoft.Windows.SecHealthUI
+
+# --- Runtimes exigidos por jogos, launchers e anti-cheats ---------------------
+Microsoft.VCLibs*
+Microsoft.UI.Xaml*
+Microsoft.NET*
+Microsoft.WindowsAppRuntime*
+Microsoft.WinAppRuntime*
+
+# --- Xbox: identidade e servicos que jogos e anti-cheats exigem ---------------
+Microsoft.XboxIdentityProvider
+Microsoft.GamingServices
+Microsoft.Xbox.TCUI
+# Decisao: Microsoft.XboxGamingOverlay (Game Bar) NAO esta aqui. O BattlEye nao
+# depende dele e ele e removivel, mas sem ele o Win+G e o botao Xbox do controle
+# abrem o aviso "voce precisa de um novo aplicativo para abrir este link
+# ms-gamingoverlay". Por isso ele so sai no perfil `agressivo` (ou com `remover`).
+
+# --- Codecs (video e imagem usados por jogos, launchers e pelo shell) ---------
+Microsoft.*VideoExtension*
+Microsoft.*ImageExtension*
+Microsoft.WebMediaExtensions
+Microsoft.HEVCVideoExtension*
+
+# --- Componentes do shell do Windows (remover quebra Iniciar, busca ou OOBE) --
+Microsoft.Windows.ShellExperienceHost
+Microsoft.Windows.StartMenuExperienceHost
+Microsoft.Windows.CloudExperienceHost
+Microsoft.Windows.ContentDeliveryManager
+Microsoft.Windows.OOBENetworkCaptivePortal
+Microsoft.Windows.OOBENetworkConnectionFlow
+Microsoft.Windows.PeopleExperienceHost
+Microsoft.Windows.PinningConfirmationDialog
+Microsoft.Windows.SecureAssessmentBrowser
+Microsoft.Windows.XGpuEjectDialog
+Microsoft.Windows.Apprep.ChxApp
+Microsoft.Windows.AssignedAccessLockApp
+Microsoft.Windows.CapturePicker
+Microsoft.Windows.NarratorQuickStart
+Microsoft.Windows.ParentalControls
+Microsoft.Windows.Search*
+MicrosoftWindows.Client.CBS
+MicrosoftWindows.Client.Core
+MicrosoftWindows.Client.FileExp
+MicrosoftWindows.Client.OOBE
+MicrosoftWindows.Client.Photon
+Microsoft.AAD.BrokerPlugin
+Microsoft.AccountsControl
+Microsoft.AsyncTextService
+Microsoft.BioEnrollment
+Microsoft.CredDialogHost
+Microsoft.ECApp
+Microsoft.LockApp
+Microsoft.Win32WebViewHost
+Microsoft.MicrosoftEdge*
+Microsoft.Edge*
+NcsiUwpApp
+Windows.*
+windows.immersivecontrolpanel

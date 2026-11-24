@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  winplay: arquivo de resposta do Windows 11 (amd64).
+  Gerado a partir de templates/windows/unattend.xml.j2. Nao edite a mao.
+  Passes usados: specialize e oobeSystem (spec 8.1).
+-->
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+{%- if computador %}
+      <ComputerName>{{ computador }}</ComputerName>
+{%- endif %}
+{%- if chave %}
+      <ProductKey>{{ chave }}</ProductKey>
+{%- endif %}
+      <TimeZone>{{ fuso }}</TimeZone>
+    </component>
+{%- if wifi %}
+    <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <RunSynchronous>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <Path>netsh wlan add profile filename=C:\winplay\secret\wifi.xml user=all</Path>
+          <Description>winplay: perfil Wi-Fi (o arquivo e apagado pelo provision.ps1)</Description>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
+{%- endif %}
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <InputLocale>{{ teclado }}</InputLocale>
+      <SystemLocale>{{ idioma }}</SystemLocale>
+      <UILanguage>{{ idioma }}</UILanguage>
+      <UserLocale>{{ idioma }}</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <AutoLogon>
+        <Password>
+          <Value>{{ senha_b64 }}</Value>
+          <PlainText>{% if senha_b64 %}false{% else %}true{% endif %}</PlainText>
+        </Password>
+        <Enabled>true</Enabled>
+        <LogonCount>1</LogonCount>
+        <Username>{{ usuario }}</Username>
+      </AutoLogon>
+      <FirstLogonCommands>
+        <SynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\winplay\provision.ps1</CommandLine>
+          <Description>winplay: provisionamento do primeiro logon</Description>
+        </SynchronousCommand>
+      </FirstLogonCommands>
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Name>{{ usuario }}</Name>
+            <DisplayName>{{ usuario }}</DisplayName>
+            <Group>Administrators</Group>
+            <Password>
+              <Value>{{ senha_b64 }}</Value>
+              <PlainText>{% if senha_b64 %}false{% else %}true{% endif %}</PlainText>
+            </Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+    </component>
+  </settings>
+</unattend>

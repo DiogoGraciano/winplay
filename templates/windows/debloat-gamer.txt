@@ -1,0 +1,19 @@
+# winplay - perfil `gamer` (padrao): minimo + o que nao serve num PC so de jogos.
+# Inclui implicitamente debloat-minimo.txt. # = comentario.
+# O que casar com debloat-keep.txt nunca e removido (Xbox Identity, Gaming Services,
+# Xbox TCUI, Store, App Installer, runtimes).
+
+Microsoft.YourPhone                      # Phone Link
+MicrosoftWindows.CrossDevice
+MicrosoftCorporationII.QuickAssist
+Microsoft.ZuneMusic
+Microsoft.ZuneVideo
+Microsoft.SkypeApp
+Microsoft.MixedReality.Portal
+Microsoft.Microsoft3DViewer
+Microsoft.Print3D
+Microsoft.Wallet
+Microsoft.Messaging
+Microsoft.OneConnect
+Microsoft.XboxSpeechToTextOverlay        # legado
+Microsoft.XboxGameOverlay                # legado (nao e a Game Bar atual)

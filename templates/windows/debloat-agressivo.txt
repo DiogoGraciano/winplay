@@ -1,0 +1,18 @@
+# winplay - perfil `agressivo`: gamer + minimo + apps uteis, mas dispensaveis.
+# Inclui implicitamente debloat-gamer.txt e debloat-minimo.txt. # = comentario.
+# Cuidado: aqui saem a Game Bar e o app Xbox. Sem a Game Bar, o Win+G e o botao Xbox
+# do controle mostram o aviso "ms-gamingoverlay". O BattlEye nao depende de nenhum dos dois.
+# Teste o PUBG depois de mudar de perfil (spec, secao 14).
+
+Microsoft.XboxGamingOverlay              # Game Bar
+Microsoft.GamingApp                      # app Xbox
+Microsoft.XboxApp
+Microsoft.WindowsAlarms
+Microsoft.WindowsSoundRecorder
+Microsoft.WindowsCamera
+Microsoft.MicrosoftStickyNotes
+Microsoft.WindowsCalculator
+Microsoft.Windows.Photos
+Microsoft.WindowsCommunicationsApps      # Email e Calendario
+Microsoft.ScreenSketch
+MicrosoftWindows.Client.WebExperience    # Widgets
