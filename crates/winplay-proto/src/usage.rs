@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::lsblk::{BlockDevice, Listing};
+use crate::lsblk::{BlockDevice, Listing};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InUse {

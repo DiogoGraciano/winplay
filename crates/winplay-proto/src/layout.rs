@@ -1,12 +1,12 @@
 //! Espaço livre num disco GPT, alinhado a 1 MiB.
 
-use serde::Serialize;
-use winplay_proto::size::MIB;
+use crate::size::MIB;
+use serde::{Deserialize, Serialize};
 
 pub const ALIGN: u64 = MIB;
 
 /// Trecho do disco em bytes, com `end` exclusivo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Extent {
     pub start: u64,
     pub end: u64,
@@ -76,7 +76,7 @@ pub fn free_extents(disk_size: u64, lss: u64, used: &[Extent]) -> Vec<Extent> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winplay_proto::size::GIB;
+    use crate::size::GIB;
 
     #[test]
     fn usable_area_leaves_room_for_both_headers() {

@@ -8,11 +8,33 @@ pub fn command() -> Cmd {
     Cmd::probe("efibootmgr", Vec::<String>::new())
 }
 
+/// Com `-v`, para ver o caminho do dispositivo de cada entrada.
+pub fn verbose_command() -> Cmd {
+    Cmd::probe("efibootmgr", ["-v"])
+}
+
+/// Carregador do Windows Boot Manager na ESP.
+pub const WINDOWS_LOADER: &str = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi";
+/// Caminho de fallback (removível) que a WPSETUP usa para dar boot no WinPE.
+pub const FALLBACK_LOADER: &str = "\\EFI\\BOOT\\BOOTX64.EFI";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BootEntry {
     pub number: u16,
     pub active: bool,
     pub label: String,
+    /// Caminho do dispositivo, como o `efibootmgr` mostra depois do label.
+    pub device_path: String,
+}
+
+impl BootEntry {
+    /// A entrada aponta para `loader` na partição com esse PARTUUID?
+    /// Compara sem diferenciar maiúsculas, como o firmware e o FAT.
+    pub fn points_to(&self, partuuid: &str, loader: &str) -> bool {
+        let path = self.device_path.to_ascii_lowercase();
+        path.contains(&format!(",gpt,{},", partuuid.to_ascii_lowercase()))
+            && path.contains(&loader.to_ascii_lowercase())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -49,12 +71,13 @@ pub fn parse(out: &str) -> BootState {
         {
             let rest = &rest[4..];
             let active = rest.starts_with('*');
-            let label = rest.trim_start_matches('*').trim_start();
-            let label = label.split('\t').next().unwrap_or(label).trim_end();
+            let rest = rest.trim_start_matches('*').trim_start();
+            let (label, device_path) = rest.split_once('\t').unwrap_or((rest, ""));
             state.entries.push(BootEntry {
                 number,
                 active,
-                label: label.to_string(),
+                label: label.trim_end().to_string(),
+                device_path: device_path.trim().to_string(),
             });
         }
     }
@@ -80,5 +103,15 @@ mod tests {
             "UEFI:  USB DISK 2.0 PMAP, Partition 2"
         );
         assert!(!state.entry(4).unwrap().active);
+        assert!(state.entry(3).unwrap().points_to(
+            "1F5C0CB1-B613-48BE-B06F-C8FCF1A4846E",
+            "\\efi\\limine\\limine_x64.efi"
+        ));
+        assert!(
+            !state
+                .entry(3)
+                .unwrap()
+                .points_to("1f5c0cb1-b613-48be-b06f-c8fcf1a4846e", "\\EFI\\Microsoft")
+        );
     }
 }

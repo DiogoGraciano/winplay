@@ -3,52 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
-use super::{Cmd, ExecError, Executor, Host, Output};
-
-/// Responde com saídas programadas e registra todo comando recebido.
-#[derive(Default)]
-pub struct ScriptedExecutor {
-    rules: Vec<(String, Option<Vec<String>>, Output)>,
-    log: Mutex<Vec<Cmd>>,
-}
-
-impl ScriptedExecutor {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Programa uma resposta. Com `args: None`, vale para qualquer argumento.
-    /// A primeira regra que casa é usada.
-    pub fn respond(mut self, program: &str, args: Option<&[&str]>, output: Output) -> Self {
-        self.rules.push((
-            program.to_string(),
-            args.map(|a| a.iter().map(|s| s.to_string()).collect()),
-            output,
-        ));
-        self
-    }
-
-    pub fn log(&self) -> Vec<Cmd> {
-        self.log.lock().map(|l| l.clone()).unwrap_or_default()
-    }
-}
-
-impl Executor for ScriptedExecutor {
-    fn run(&self, cmd: &Cmd) -> Result<Output, ExecError> {
-        if let Ok(mut log) = self.log.lock() {
-            log.push(cmd.clone());
-        }
-        self.rules
-            .iter()
-            .find(|(program, args, _)| {
-                *program == cmd.program && args.as_ref().is_none_or(|a| *a == cmd.args)
-            })
-            .map(|(_, _, out)| out.clone())
-            .ok_or_else(|| ExecError::Unscripted(cmd.to_string()))
-    }
-}
+use super::Host;
+pub use winplay_proto::exec::ScriptedExecutor;
 
 /// Sistema de arquivos em memória. Diretórios existem quando há arquivos dentro deles.
 #[derive(Default)]

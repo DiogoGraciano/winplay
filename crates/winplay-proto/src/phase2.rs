@@ -3,15 +3,14 @@
 //! Na v1 quem executa é o `winplay-helper` (subcomando `partition`); o core só os
 //! monta para o `plan` mostrar e para os testes conferirem (spec, seções 6 e 11).
 
-use serde::Serialize;
-use uuid::Uuid;
-use winplay_proto::{FsKind, Role, paths};
-
-use super::layout::Extent;
 use crate::exec::Cmd;
+use crate::layout::Extent;
+use crate::{FsKind, Role, paths};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// Partição que o winplay vai criar.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewPartition {
     pub number: u64,
     pub role: Role,
@@ -22,7 +21,7 @@ pub struct NewPartition {
 }
 
 /// Partição existente que vira a GAMEWIN (`particao-existente`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReusedPartition {
     pub number: u64,
     pub partuuid: Uuid,
@@ -33,7 +32,7 @@ pub struct ReusedPartition {
     pub wipe: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiskLayout {
     /// `disco-inteiro`: cria uma tabela GPT nova.
     pub new_table: bool,

@@ -1,3 +1,4 @@
-//! Boot UEFI. No M0, só a leitura do estado com o `efibootmgr`.
+//! Boot UEFI. A leitura do `efibootmgr` mora no `winplay-proto`, porque o helper
+//! também a usa.
 
-pub mod efi;
+pub use winplay_proto::efi;
