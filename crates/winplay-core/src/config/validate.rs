@@ -56,7 +56,15 @@ pub fn validate(config: &Config) -> Vec<Issue> {
 
 fn alvo(config: &Config, issues: &mut Vec<Issue>) {
     let alvo = &config.alvo;
-    if let Err(e) = paths::check_disk_path(&alvo.disco) {
+    if paths::is_loop_path(&alvo.disco) {
+        issues.push(
+            Issue::warning(
+                "config.disco_loop",
+                "`alvo.disco` é um disco de loop: só serve para testes e exige `--allow-removable`",
+            )
+            .field("alvo.disco"),
+        );
+    } else if let Err(e) = paths::check_disk_path(&alvo.disco) {
         issues.push(Issue::error("config.disco", e.to_string()).field("alvo.disco"));
     }
     match (alvo.modo, &alvo.particao) {

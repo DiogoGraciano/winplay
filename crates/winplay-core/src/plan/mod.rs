@@ -419,7 +419,18 @@ fn disk(
     issues: &mut Vec<Issue>,
 ) {
     let alvo = &config.alvo;
-    if paths::check_disk_path(&alvo.disco).is_err() {
+    let is_loop = paths::is_loop_path(&alvo.disco);
+    if is_loop && !options.allow_removable {
+        issues.push(
+            Issue::error(
+                "disco.loop",
+                "disco de loop só é aceito com `--allow-removable`",
+            )
+            .field("alvo.disco"),
+        );
+        return;
+    }
+    if !is_loop && paths::check_disk_path(&alvo.disco).is_err() {
         return; // já reportado pela validação do config
     }
     let listing = match env
@@ -458,7 +469,7 @@ fn disk(
         );
         return;
     };
-    if disk.kind != "disk" {
+    if disk.kind != "disk" && !(is_loop && disk.kind == "loop") {
         issues.push(
             Issue::error(
                 "disco.tipo",

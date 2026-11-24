@@ -32,6 +32,17 @@ pub fn check_disk_path(path: &str) -> Result<(), PathError> {
     Ok(())
 }
 
+/// Links estáveis que o udev cria para discos de loop. Só valem para testes, com
+/// `--allow-removable` (spec, seção 13: testes de integração com loop devices).
+pub const LOOP_LINKS: [&str; 2] = ["/dev/disk/by-loop-inode/", "/dev/disk/by-loop-ref/"];
+
+pub fn is_loop_path(path: &str) -> bool {
+    LOOP_LINKS.iter().any(|p| {
+        path.strip_prefix(p)
+            .is_some_and(|n| !n.is_empty() && !n.contains('/') && n != "..")
+    })
+}
+
 pub fn parse_partuuid_path(path: &str) -> Result<Uuid, PathError> {
     path.strip_prefix(BY_PARTUUID)
         .and_then(|u| Uuid::parse_str(u).ok())

@@ -25,6 +25,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 winplay-core.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 zeroize.workspace = true
 

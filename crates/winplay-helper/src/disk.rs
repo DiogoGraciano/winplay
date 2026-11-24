@@ -34,15 +34,10 @@ pub(crate) fn partition(
             req.install_id
         ));
     }
-    paths::check_disk_path(&req.disk.by_id)
-        .or_else(|e| {
-            if req.disk.by_id.starts_with("/dev/disk/by-") {
-                Ok(())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(|e| crate::HelperError::Refused(e.to_string()))?;
+    if !paths::is_loop_path(&req.disk.by_id) {
+        paths::check_disk_path(&req.disk.by_id)
+            .map_err(|e| crate::HelperError::Refused(e.to_string()))?;
+    }
     let listing = listing(ctx)?;
     let device = (ctx.resolve)(Path::new(&req.disk.by_id))
         .ctx(|| format!("{} não existe", req.disk.by_id))?;
