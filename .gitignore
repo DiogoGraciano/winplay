@@ -1,3 +1,7 @@
 /target
 *.pending-snap
 *.snap.new
+docs/node_modules
+docs/.vitepress/dist
+docs/.vitepress/cache
+

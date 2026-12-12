@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#131D35"/>
+      <stop offset="100%" stop-color="#090E1A"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="pane-a" x1="12" y1="14" x2="36" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="pane-b" x1="20" y1="16" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="play" x1="30" y1="20" x2="50" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#BAE6FD"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Base squircle -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="url(#ring)" stroke-width="1.5"/>
+
+  <!-- Subtle diagonal portal glow -->
+  <circle cx="44" cy="20" r="14" fill="#38BDF8" fill-opacity="0.10"/>
+  <circle cx="20" cy="46" r="14" fill="#6366F1" fill-opacity="0.12"/>
+
+  <!-- Left two window panes (bare-metal Windows portal) -->
+  <path d="M13 19.2C13 17.8 14.0 16.6 15.4 16.3L26.5 14.3C27.6 14.1 28.5 14.9 28.5 16.0V29.5H13V19.2Z" fill="url(#pane-a)"/>
+  <path d="M13 34.5H28.5V48.0C28.5 49.1 27.6 49.9 26.5 49.7L15.4 47.7C14.0 47.4 13 46.2 13 44.8V34.5Z" fill="url(#pane-b)"/>
+
+  <!-- Top/bottom right subtle window accents behind Play -->
+  <path d="M32.5 13.7L47.2 11.4C48.8 11.1 50.2 12.4 50.2 14.0V21.5L32.5 14.8V13.7Z" fill="#38BDF8" fill-opacity="0.32"/>
+  <path d="M32.5 50.3V49.2L50.2 42.5V50.0C50.2 51.6 48.8 52.9 47.2 52.6L32.5 50.3Z" fill="#6366F1" fill-opacity="0.32"/>
+
+  <!-- Play arrow launching out of the portal -->
+  <path d="M32.5 19.4C32.5 17.7 34.3 16.7 35.8 17.5L51.3 29.8C52.7 30.9 52.7 33.1 51.3 34.2L35.8 46.5C34.3 47.3 32.5 46.3 32.5 44.6V19.4Z" fill="url(#play)"/>
+</svg>
