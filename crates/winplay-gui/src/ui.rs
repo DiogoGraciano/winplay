@@ -26,6 +26,8 @@ pub fn page_header(
     subtitle: impl Into<SharedString>,
 ) -> Div {
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap_1()
@@ -40,6 +42,7 @@ pub fn heading(text: impl Into<SharedString>) -> Div {
 
 pub fn muted(cx: &App, text: impl Into<SharedString>) -> Div {
     div()
+        .min_w_0()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
@@ -48,6 +51,8 @@ pub fn muted(cx: &App, text: impl Into<SharedString>) -> Div {
 /// Superfície de cartão elevada com fundo próprio, borda suave e cantos arredondados.
 pub fn card(cx: &App) -> Div {
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap_2()
@@ -72,11 +77,14 @@ pub fn section_card(cx: &App, title: impl Into<SharedString>) -> Div {
 /// Rótulo em cima e o controle embaixo.
 pub fn field(cx: &App, label: impl Into<SharedString>, control: impl IntoElement) -> Div {
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap_1()
         .child(
             div()
+                .min_w_0()
                 .text_xs()
                 .font_medium()
                 .text_color(cx.theme().muted_foreground)
@@ -88,6 +96,8 @@ pub fn field(cx: &App, label: impl Into<SharedString>, control: impl IntoElement
 /// Dois campos lado a lado com largura balanceada.
 pub fn two_col(left: impl IntoElement, right: impl IntoElement) -> Div {
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_row()
         .gap_3()
@@ -98,6 +108,8 @@ pub fn two_col(left: impl IntoElement, right: impl IntoElement) -> Div {
 /// Pill translúcida com borda e cor semântica para status e tags.
 pub fn badge(color: Hsla, text: impl Into<SharedString>) -> Div {
     div()
+        .max_w_full()
+        .min_w_0()
         .px_2()
         .py(px(2.))
         .rounded_md()
@@ -114,6 +126,7 @@ pub fn badge(color: Hsla, text: impl Into<SharedString>) -> Div {
 pub fn content_container() -> Div {
     div()
         .w_full()
+        .min_w_0()
         .max_w(px(900.))
         .mx_auto()
         .flex()
@@ -140,11 +153,17 @@ pub fn severity_color(cx: &App, severity: Severity) -> Hsla {
 
 /// Texto colorido, para status.
 pub fn colored(color: Hsla, text: impl Into<SharedString>) -> Div {
-    div().text_color(color).font_semibold().child(text.into())
+    div()
+        .min_w_0()
+        .text_color(color)
+        .font_semibold()
+        .child(text.into())
 }
 
 pub fn mono_box(cx: &App, text: impl Into<SharedString>) -> Div {
     div()
+        .w_full()
+        .min_w_0()
         .font_family("monospace")
         .text_xs()
         .p_3()

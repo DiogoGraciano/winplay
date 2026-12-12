@@ -65,6 +65,8 @@ pub struct PlanOptions {
     pub share_esp_with_windows: bool,
     /// Apagar a assinatura da partição em `particao-existente` (`--wipe`).
     pub wipe: bool,
+    /// Em `disco-inteiro`, desmontar partições de dados não críticas antes de formatar (`--unmount-disk`).
+    pub unmount_disk: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -516,15 +518,45 @@ fn disk(
         Modo::DiscoInteiro => {
             let in_use = usage::in_use(disk, &listing);
             if !in_use.is_empty() {
-                let reasons: Vec<_> = in_use.iter().map(|u| format!("{}: {}", u.device, u.reason)).collect();
-                issues.push(
-                    Issue::error(
-                        "disco.em_uso",
-                        format!("`disco-inteiro` é proibido num disco em uso ({})", reasons.join("; ")),
-                    )
-                    .field("alvo.modo")
-                    .hint("use `espaco-livre` ou `particao-existente` neste disco"),
-                );
+                let reasons: Vec<_> = in_use
+                    .iter()
+                    .map(|u| format!("{}: {}", u.device, u.reason))
+                    .collect();
+                if usage::can_unmount_all(&in_use) && options.unmount_disk {
+                    issues.push(Issue::warning(
+                        "disco.desmontar",
+                        format!(
+                            "`disco-inteiro` vai desmontar e apagar as partições de dados em uso ({})",
+                            reasons.join("; ")
+                        ),
+                    ));
+                } else if usage::can_unmount_all(&in_use) {
+                    issues.push(
+                        Issue::error(
+                            "disco.em_uso",
+                            format!(
+                                "`disco-inteiro` é proibido num disco em uso ({})",
+                                reasons.join("; ")
+                            ),
+                        )
+                        .field("alvo.modo")
+                        .hint(
+                            "desmonte antes, marque a opção para desmontar partições de dados (`--unmount-disk`) ou use `espaco-livre`",
+                        ),
+                    );
+                } else {
+                    issues.push(
+                        Issue::error(
+                            "disco.em_uso",
+                            format!(
+                                "`disco-inteiro` é proibido num disco em uso pelo sistema ({})",
+                                reasons.join("; ")
+                            ),
+                        )
+                        .field("alvo.modo")
+                        .hint("use `espaco-livre` ou `particao-existente` neste disco"),
+                    );
+                }
             }
             plan.lost_partitions = disk.partitions().map(PartitionSnapshot::of).collect();
             if !plan.lost_partitions.is_empty() {

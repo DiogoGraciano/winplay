@@ -2,7 +2,8 @@
 
 use gpui::SharedString;
 use gpui_component::select::SelectItem;
-use winplay_core::config::Jogo;
+use winplay_core::config::{Jogo, Perfil};
+use winplay_core::render;
 
 /// Valor sentinela usado quando o usuário quer digitar um valor personalizado.
 pub const CUSTOM_VALUE: &str = "__custom__";
@@ -291,6 +292,116 @@ pub fn game_by_slug(slug: &str) -> Option<Jogo> {
         processo: g.processo.into(),
         autostart: false,
     })
+}
+
+/// Rótulos amigáveis para pacotes Appx comuns do Windows.
+pub fn debloat_label(pkg: &str) -> String {
+    const NAMES: &[(&str, &str)] = &[
+        ("Microsoft.BingNews", "Notícias (Bing News)"),
+        ("Microsoft.BingWeather", "Clima (Bing Weather)"),
+        ("Microsoft.BingSearch", "Busca Bing"),
+        ("Microsoft.GetHelp", "Obter Ajuda"),
+        ("Microsoft.Getstarted", "Dicas / Primeiros Passos"),
+        ("Microsoft.MicrosoftOfficeHub", "Microsoft 365 (Hub)"),
+        (
+            "Microsoft.MicrosoftSolitaireCollection",
+            "Paciência (Solitaire)",
+        ),
+        ("Microsoft.WindowsFeedbackHub", "Hub de Feedback"),
+        ("Microsoft.549981C3F5F10", "Cortana"),
+        ("Microsoft.People", "Pessoas"),
+        ("Microsoft.WindowsMaps", "Mapas"),
+        ("Microsoft.PowerAutomateDesktop", "Power Automate Desktop"),
+        ("Microsoft.Todos", "Microsoft To Do"),
+        ("Microsoft.MicrosoftJournal", "Microsoft Journal"),
+        ("Microsoft.OutlookForWindows", "Novo Outlook"),
+        ("Microsoft.Windows.DevHome", "Dev Home"),
+        ("Microsoft.Copilot", "Copilot"),
+        (
+            "Microsoft.Windows.Ai.Copilot.Provider",
+            "Provedor Copilot AI",
+        ),
+        ("Clipchamp.Clipchamp", "Clipchamp (Editor de Vídeo)"),
+        ("MSTeams", "Microsoft Teams"),
+        ("MicrosoftTeams", "Microsoft Teams (legado)"),
+        ("MicrosoftCorporationII.MicrosoftFamily", "Microsoft Family"),
+        ("Microsoft.YourPhone", "Vincular ao Celular (Phone Link)"),
+        (
+            "MicrosoftWindows.CrossDevice",
+            "Experiência entre Dispositivos",
+        ),
+        ("MicrosoftCorporationII.QuickAssist", "Assistência Rápida"),
+        ("Microsoft.ZuneMusic", "Reprodutor Multimídia (Groove)"),
+        ("Microsoft.ZuneVideo", "Filmes e TV"),
+        ("Microsoft.SkypeApp", "Skype"),
+        (
+            "Microsoft.MixedReality.Portal",
+            "Portal de Realidade Misturada",
+        ),
+        ("Microsoft.Microsoft3DViewer", "Visualizador 3D"),
+        ("Microsoft.Print3D", "Impressão 3D"),
+        ("Microsoft.Wallet", "Carteira"),
+        ("Microsoft.Messaging", "Mensagens"),
+        ("Microsoft.OneConnect", "Planos de Dados Móveis"),
+        (
+            "Microsoft.XboxSpeechToTextOverlay",
+            "Xbox Speech-to-Text (legado)",
+        ),
+        ("Microsoft.XboxGameOverlay", "Xbox Game Overlay (legado)"),
+        ("Microsoft.XboxGamingOverlay", "Xbox Game Bar (Win+G)"),
+        ("Microsoft.GamingApp", "Aplicativo Xbox"),
+        ("Microsoft.XboxApp", "Xbox Console Companion"),
+        ("Microsoft.WindowsAlarms", "Relógio e Alarmes"),
+        ("Microsoft.WindowsSoundRecorder", "Gravador de Som"),
+        ("Microsoft.WindowsCamera", "Câmera"),
+        ("Microsoft.MicrosoftStickyNotes", "Notas Autoadesivas"),
+        ("Microsoft.WindowsCalculator", "Calculadora"),
+        ("Microsoft.Windows.Photos", "Fotos"),
+        ("Microsoft.WindowsCommunicationsApps", "Email e Calendário"),
+        ("Microsoft.ScreenSketch", "Ferramenta de Captura"),
+        (
+            "MicrosoftWindows.Client.WebExperience",
+            "Widgets do Windows",
+        ),
+        ("Microsoft.Paint", "Paint"),
+        ("Microsoft.WindowsNotepad", "Bloco de Notas"),
+        ("Microsoft.DesktopAppInstaller", "winget (App Installer)"),
+        ("Microsoft.WindowsStore", "Microsoft Store"),
+        ("Microsoft.StorePurchaseApp", "Store Purchase"),
+        ("Microsoft.SecHealthUI", "Segurança do Windows (Defender)"),
+        (
+            "Microsoft.XboxIdentityProvider",
+            "Xbox Identity (anti-cheat)",
+        ),
+        ("Microsoft.GamingServices", "Xbox Gaming Services"),
+        ("Microsoft.Xbox.TCUI", "Xbox Live UI"),
+    ];
+    NAMES
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(pkg))
+        .map(|(_, label)| format!("{label} ({pkg})"))
+        .unwrap_or_else(|| pkg.to_string())
+}
+
+/// Opções para o `Select` de "Manter": pacotes que o perfil escolhido removeria.
+pub fn debloat_keep_options(perfil: Perfil) -> Vec<OptionItem> {
+    render::debloat_profile_packages(perfil)
+        .into_iter()
+        .map(|pkg| OptionItem::new(debloat_label(&pkg), pkg))
+        .collect()
+}
+
+/// Opções para o `Select` de "Remover também": pacotes opcionais fora do perfil atual.
+pub fn debloat_remove_options(perfil: Perfil) -> Vec<OptionItem> {
+    let mut pkgs = render::debloat_extra_removable(perfil);
+    for extra in ["Microsoft.Paint", "Microsoft.WindowsNotepad"] {
+        if !pkgs.iter().any(|p| p.eq_ignore_ascii_case(extra)) {
+            pkgs.push(extra.to_string());
+        }
+    }
+    pkgs.into_iter()
+        .map(|pkg| OptionItem::new(debloat_label(&pkg), pkg))
+        .collect()
 }
 
 /// Anexa um item à lista separada por vírgulas/linhas sem duplicar.

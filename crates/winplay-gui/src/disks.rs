@@ -50,6 +50,8 @@ pub struct DiskEntry {
     pub removable: bool,
     /// Alguma partição (ou o próprio disco) está montada ou é swap.
     pub mounted: bool,
+    /// Verdadeiro quando o disco tem uso crítico do sistema Linux (`/`, `/boot`, `/home`, swap, LVM, LUKS, RAID).
+    pub system_in_use: bool,
     pub mounts: Vec<String>,
     pub partitions: usize,
     pub partition_list: Vec<PartitionEntry>,
@@ -101,6 +103,8 @@ pub fn build_disks(listing: &Listing, links: &[(String, PathBuf)]) -> Vec<DiskEn
                 })
             })
             .collect();
+        let uses = winplay_proto::usage::in_use(disk, listing);
+        let system_in_use = !uses.is_empty() && !winplay_proto::usage::can_unmount_all(&uses);
         out.push(DiskEntry {
             by_id: format!("{BY_ID_DIR}/{name}"),
             device: disk.path.clone(),
@@ -109,6 +113,7 @@ pub fn build_disks(listing: &Listing, links: &[(String, PathBuf)]) -> Vec<DiskEn
             transport: disk.tran.clone(),
             removable: disk.rm,
             mounted: !mounts.is_empty(),
+            system_in_use,
             mounts,
             partitions: disk.partitions().count(),
             partition_list,

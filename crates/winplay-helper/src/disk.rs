@@ -45,7 +45,7 @@ pub(crate) fn partition(
         return refuse(format!("{} não aparece no lsblk", device.display()));
     };
     verify_disk(disk, req)?;
-    verify_layout(ctx, disk, &listing, &req.layout)?;
+    let unmount_mounts = verify_layout(ctx, disk, &listing, &req.layout, req.unmount_disk)?;
 
     // A ESP existente é conferida antes de qualquer escrita.
     let existing_esp = match req.existing_esp {
@@ -105,6 +105,33 @@ pub(crate) fn partition(
         setup_entry: None,
         saved_boot_order: None,
     };
+    // Se o usuário pediu explicitamente para desmontar partições de dados em `disco-inteiro`,
+    // desmonta primeiro (do caminho mais fundo para o mais raso) e reconfere antes de mexer no disco.
+    if !unmount_mounts.is_empty() {
+        let mut mounts = unmount_mounts;
+        mounts.sort_by_key(|m| std::cmp::Reverse(m.len()));
+        mounts.dedup();
+        for mp in &mounts {
+            ctx.exec
+                .run_ok(&Cmd::mutate("umount", [mp.as_str()]))
+                .map_err(|e| {
+                    crate::HelperError::Refused(format!(
+                        "não foi possível desmontar {mp} antes de formatar o disco inteiro ({e}); feche o que estiver usando essa partição"
+                    ))
+                })?;
+        }
+        let after = mount::listing(ctx)?;
+        if let Some(d) = after.find_path(&device.to_string_lossy()) {
+            let still = usage::in_use(d, &after);
+            if let Some(u) = still.first() {
+                return refuse(format!(
+                    "o disco continuou em uso após desmontar ({}: {}); disco-inteiro recusado",
+                    u.device, u.reason
+                ));
+            }
+        }
+    }
+
     // Gravado antes dos comandos: se algo falhar no meio, o uninstall sabe o que limpar.
     store.save(&reg)?;
 
@@ -191,7 +218,8 @@ fn verify_layout(
     disk: &BlockDevice,
     listing: &Listing,
     layout: &DiskLayout,
-) -> Result<()> {
+    unmount_disk: bool,
+) -> Result<Vec<String>> {
     let lss = disk.logical_sector_size();
     let used: Vec<Extent> = disk
         .partitions()
@@ -202,13 +230,18 @@ fn verify_layout(
             })
         })
         .collect();
+    let mut unmount_mounts = Vec::new();
     let free = if layout.new_table {
         let in_use = usage::in_use(disk, listing);
-        if let Some(u) = in_use.first() {
-            return refuse(format!(
-                "o disco está em uso ({}: {}); disco-inteiro recusado",
-                u.device, u.reason
-            ));
+        if !in_use.is_empty() {
+            if unmount_disk && usage::can_unmount_all(&in_use) {
+                unmount_mounts = in_use.into_iter().filter_map(|u| u.mountpoint).collect();
+            } else if let Some(u) = in_use.first() {
+                return refuse(format!(
+                    "o disco está em uso ({}: {}); disco-inteiro recusado",
+                    u.device, u.reason
+                ));
+            }
         }
         vec![layout::usable(disk.size, lss)]
     } else {
@@ -274,7 +307,7 @@ fn verify_layout(
             }
         }
     }
-    Ok(())
+    Ok(unmount_mounts)
 }
 
 /// Biblioteca existente: precisa ser NTFS, livre e não pode ser ESP/MSR.

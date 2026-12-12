@@ -232,8 +232,40 @@ const PT_BR: &[(&str, &str)] = &[
         "select.pick_lib_particao",
         "Escolha uma partição NTFS existente",
     ),
+    (
+        "select.pick_keep",
+        "Escolher pacote do perfil para manter...",
+    ),
+    (
+        "select.pick_remove",
+        "Escolher pacote extra para remover...",
+    ),
     ("field.apps_preset", "Adicionar app rapidamente"),
     ("field.jogos_preset", "Adicionar jogo popular"),
+    ("debloat.preview.title", "Resumo do que o debloat vai fazer"),
+    ("debloat.preview.removed", "Será removido ({n})"),
+    (
+        "debloat.preview.kept",
+        "Será mantido ({n} protegidos + {user} exceções)",
+    ),
+    ("debloat.preview.kept_user", "Mantido por você"),
+    (
+        "debloat.preview.kept_protected",
+        "Protegido pelo winplay (nunca removido)",
+    ),
+    ("debloat.preview.none", "Nenhum pacote."),
+    (
+        "opt.unmount_disk",
+        "Desmontar partições de dados do disco para formatar o disco inteiro",
+    ),
+    (
+        "disk.system_blocked",
+        "Este disco está em uso pelo sistema Linux (/, /boot, /home, swap, LVM ou LUKS) e não pode ser formatado com \"Disco inteiro\".",
+    ),
+    (
+        "disk.unmount_help",
+        "Este disco tem partições de dados montadas. Marque abaixo se quiser que o winplay desmonte e apague o disco inteiro automaticamente.",
+    ),
     ("wizard.back", "Voltar"),
     ("wizard.next", "Próximo"),
     ("wizard.to_confirm", "Ir para a confirmação"),

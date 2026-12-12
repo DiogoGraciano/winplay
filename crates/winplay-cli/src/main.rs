@@ -109,6 +109,9 @@ struct PlanArgs {
     /// Em `particao-existente`, apaga o sistema de arquivos atual da partição.
     #[arg(long)]
     wipe: bool,
+    /// Em `disco-inteiro`, desmonta antes partições de dados não críticas do disco.
+    #[arg(long)]
+    unmount_disk: bool,
     /// Saída em JSON.
     #[arg(long)]
     json: bool,
@@ -207,6 +210,7 @@ impl PlanArgs {
             allow_removable: self.allow_removable,
             share_esp_with_windows: self.share_esp_with_windows,
             wipe: self.wipe,
+            unmount_disk: self.unmount_disk,
         }
     }
 }

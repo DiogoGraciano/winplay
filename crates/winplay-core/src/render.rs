@@ -39,6 +39,110 @@ const STATIC_FILES: &[(&str, &[u8])] = &[
 const STARTNET: &[u8] = include_bytes!("../../../templates/windows/startnet.cmd");
 const UNATTEND: &str = include_str!("../../../templates/windows/unattend.xml.j2");
 const WIFI: &str = include_str!("../../../templates/windows/wifi.xml.j2");
+const DEBLOAT_KEEP: &str = include_str!("../../../templates/windows/debloat-keep.txt");
+const DEBLOAT_MINIMO: &str = include_str!("../../../templates/windows/debloat-minimo.txt");
+const DEBLOAT_GAMER: &str = include_str!("../../../templates/windows/debloat-gamer.txt");
+const DEBLOAT_AGRESSIVO: &str = include_str!("../../../templates/windows/debloat-agressivo.txt");
+
+/// Resultado efetivo do debloat para exibição na interface (mesmas regras do `provision.ps1`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebloatPreview {
+    /// Pacotes que serão efetivamente removidos (perfil + `remover`, sem `manter` nem lista branca).
+    pub removed: Vec<String>,
+    /// Pacotes salvos explicitamente pelo usuário em `manter`.
+    pub kept_user: Vec<String>,
+    /// Lista branca protegida (`debloat-keep.txt`) — nunca removida.
+    pub kept_protected: Vec<String>,
+}
+
+fn parse_debloat_list(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Matching estilo PowerShell `-like` (curinga `*`, sem distinção de maiúsculas).
+fn wildcard_matches(pattern: &str, text: &str) -> bool {
+    let p = pattern.to_ascii_lowercase();
+    let t = text.to_ascii_lowercase();
+    if !p.contains('*') {
+        return p == t;
+    }
+    let parts: Vec<&str> = p.split('*').collect();
+    let mut rest = t.as_str();
+    for (idx, part) in parts.iter().enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        if idx == 0 {
+            let Some(after) = rest.strip_prefix(part) else {
+                return false;
+            };
+            rest = after;
+        } else if idx == parts.len() - 1 {
+            return rest.ends_with(part);
+        } else if let Some(pos) = rest.find(part) {
+            rest = &rest[pos + part.len()..];
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+/// Pacotes que o perfil selecionado remove por padrão (cumulativo: gamer inclui mínimo; agressivo inclui todos).
+pub fn debloat_profile_packages(perfil: Perfil) -> Vec<String> {
+    let mut out = parse_debloat_list(DEBLOAT_MINIMO);
+    if matches!(perfil, Perfil::Gamer | Perfil::Agressivo) {
+        out.extend(parse_debloat_list(DEBLOAT_GAMER));
+    }
+    if matches!(perfil, Perfil::Agressivo) {
+        out.extend(parse_debloat_list(DEBLOAT_AGRESSIVO));
+    }
+    out
+}
+
+/// Pacotes opcionais removíveis que ainda não fazem parte do perfil escolhido.
+pub fn debloat_extra_removable(perfil: Perfil) -> Vec<String> {
+    let current = debloat_profile_packages(perfil);
+    debloat_profile_packages(Perfil::Agressivo)
+        .into_iter()
+        .filter(|pkg| !current.iter().any(|c| c.eq_ignore_ascii_case(pkg)))
+        .collect()
+}
+
+/// Calcula exatamente o que será removido e mantido com as regras de `debloat-keep.txt`.
+pub fn debloat_preview(perfil: Perfil, manter: &[String], remover: &[String]) -> DebloatPreview {
+    let protected = parse_debloat_list(DEBLOAT_KEEP);
+    let mut candidates = debloat_profile_packages(perfil);
+    for r in remover {
+        let r = r.trim();
+        if !r.is_empty() && !candidates.iter().any(|c| c.eq_ignore_ascii_case(r)) {
+            candidates.push(r.to_string());
+        }
+    }
+    let kept_user: Vec<String> = manter
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    let removed = candidates
+        .into_iter()
+        .filter(|pkg| {
+            let is_protected = protected.iter().any(|pat| wildcard_matches(pat, pkg));
+            let is_kept = kept_user.iter().any(|pat| wildcard_matches(pat, pkg));
+            !is_protected && !is_kept
+        })
+        .collect();
+    DebloatPreview {
+        removed,
+        kept_user,
+        kept_protected: protected,
+    }
+}
 
 /// Senhas digitadas na hora. Somem da memória quando saem de escopo (`zeroize`).
 #[derive(Default)]
@@ -436,6 +540,44 @@ mod tests {
         assert_eq!(json["jogos"][0]["steam_id"], 578080);
         assert_eq!(json["sessao"]["validade_segundos"], 1800);
         assert_eq!(json["wifi"], true);
+    }
+
+    #[test]
+    fn debloat_preview_respects_profiles_keep_and_whitelist() {
+        let gamer = debloat_preview(
+            Perfil::Gamer,
+            &["Microsoft.YourPhone".into()],
+            &[
+                "Microsoft.DesktopAppInstaller".into(),
+                "Microsoft.Paint".into(),
+            ],
+        );
+        assert!(
+            !gamer.removed.iter().any(|p| p == "Microsoft.YourPhone"),
+            "manter preserva o pacote"
+        );
+        assert!(
+            !gamer
+                .removed
+                .iter()
+                .any(|p| p == "Microsoft.DesktopAppInstaller"),
+            "lista branca nunca é removida"
+        );
+        assert!(
+            gamer.removed.iter().any(|p| p == "Microsoft.Paint"),
+            "remover extra entra na lista"
+        );
+        assert!(
+            gamer.removed.iter().any(|p| p == "Microsoft.BingNews"),
+            "gamer herda o perfil mínimo"
+        );
+        assert!(
+            !gamer.kept_protected.is_empty()
+                && gamer
+                    .kept_protected
+                    .iter()
+                    .any(|p| p == "Microsoft.GamingServices")
+        );
     }
 
     #[test]

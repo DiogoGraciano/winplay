@@ -525,6 +525,120 @@ fn partition_refuses_a_layout_outside_free_space() {
 }
 
 #[test]
+fn whole_disk_unmounts_data_partition_when_requested_and_refuses_system_disk() {
+    let h = Harness::new();
+    // Monta a partição do segundo disco em /mnt/Dados-SSD2 (dados, não sistema).
+    {
+        let mut l = h.sys.lsblk.lock().unwrap();
+        let disk = l["blockdevices"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|d| d["path"] == "/dev/nvme1n1")
+            .unwrap();
+        disk["children"][0]["mountpoints"] = json!(["/mnt/Dados-SSD2"]);
+    }
+    h.sys
+        .mounts
+        .lock()
+        .unwrap()
+        .insert("/mnt/Dados-SSD2".into(), "/dev/nvme1n1p1".into());
+
+    let yaml = format!(
+        "alvo:\n  disco: {SECOND_DISK}\n  modo: disco-inteiro\n  esp: nova\nwindows:\n  iso: /w.iso\n  edicao: Windows 11 Pro\n  usuario: jogador\n"
+    );
+    let config = Config::parse(&yaml).unwrap();
+    let host = FakeHost::new()
+        .link(SECOND_DISK, "/dev/nvme1n1")
+        .link(LINUX_DISK, "/dev/nvme0n1")
+        .file("/sys/firmware/efi/x", "")
+        .file("/sys/class/tpm/tpm0/tpm_version_major", "2")
+        .file(
+            "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c",
+            vec![6, 0, 0, 0, 1],
+        )
+        .file(
+            "/proc/cpuinfo",
+            "model name: AMD Ryzen 7 5700X3D\nflags: sse4_2 popcnt\n",
+        );
+
+    // Sem unmount_disk: plano recusado.
+    let blocked = plan::build(
+        Env {
+            exec: &h.sys,
+            host: &host,
+        },
+        &FakeIso,
+        &config,
+        PlanOptions::default(),
+        &mut SequentialIds(0x500),
+    );
+    assert!(!blocked.is_executable());
+
+    // Com unmount_disk: plano aceito (com aviso e exigindo APAGAR), helper desmonta antes do sgdisk.
+    let plan = plan::build(
+        Env {
+            exec: &h.sys,
+            host: &host,
+        },
+        &FakeIso,
+        &config,
+        PlanOptions {
+            unmount_disk: true,
+            ..Default::default()
+        },
+        &mut SequentialIds(0x500),
+    );
+    assert!(plan.is_executable(), "{:#?}", plan.issues);
+    assert!(plan.destroys_data());
+    let (label, size) = plan.format_target().unwrap();
+    let size = size.to_string();
+    let confirmed = plan::confirm(
+        plan,
+        Confirmation {
+            label,
+            size: &size,
+            accept_data_loss: true,
+        },
+    )
+    .unwrap();
+    let req = confirmed.partition_request().unwrap();
+    assert!(req.unmount_disk);
+    materialize(&h, &req);
+    unwrap_ok(h.call(Flavor::Admin, &Request::Partition(Box::new(req))));
+    assert!(
+        h.sys
+            .mutations()
+            .iter()
+            .any(|c| c.program == "umount" && c.args.iter().any(|a| a == "/mnt/Dados-SSD2")),
+        "helper precisa desmontar /mnt/Dados-SSD2 antes do sgdisk"
+    );
+
+    // Disco do sistema Linux (/ e /boot): recusado MESMO com unmount_disk = true!
+    let linux_yaml = format!(
+        "alvo:\n  disco: {LINUX_DISK}\n  modo: disco-inteiro\n  esp: nova\nwindows:\n  iso: /w.iso\n  edicao: Windows 11 Pro\n  usuario: jogador\n"
+    );
+    let linux_cfg = Config::parse(&linux_yaml).unwrap();
+    let linux_plan = plan::build(
+        Env {
+            exec: &h.sys,
+            host: &host,
+        },
+        &FakeIso,
+        &linux_cfg,
+        PlanOptions {
+            unmount_disk: true,
+            ..Default::default()
+        },
+        &mut SequentialIds(0x600),
+    );
+    assert!(
+        !linux_plan.is_executable(),
+        "disco do sistema nunca pode usar disco-inteiro"
+    );
+}
+
+#[test]
 fn partition_twice_is_refused() {
     let h = Harness::new();
     let req = partitioned(&h, SECOND_DISK, "nova");

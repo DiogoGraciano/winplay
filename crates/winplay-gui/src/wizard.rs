@@ -18,7 +18,7 @@ use gpui_component::{ActiveTheme, Disableable};
 use gpui_kit_assets::IconName;
 use winplay_core::config::{Config, EXAMPLE, EspMode, Jogo, Modo, Perfil, Retorno, Senha, Shell};
 use winplay_core::plan::{self, Plan, PlanOptions, RandomIds};
-use winplay_core::render::Secrets;
+use winplay_core::render::{self, Secrets};
 use winplay_core::stage::iso::{IsoInspector, SevenZipIso};
 use zeroize::Zeroizing;
 
@@ -115,6 +115,8 @@ struct Selects {
     teclado: OptSelect,
     fuso: OptSelect,
     app_preset: OptSelect,
+    debloat_keep: OptSelect,
+    debloat_remove: OptSelect,
     game_preset: OptSelect,
     lib_tamanho: OptSelect,
     lib_particao: OptSelect,
@@ -181,7 +183,13 @@ fn choice(id: impl Into<ElementId>, label: &'static str, selected: bool) -> Butt
 }
 
 fn row() -> gpui::Div {
-    div().flex().flex_row().flex_wrap().gap_2()
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_2()
 }
 
 fn text_of(state: &Entity<InputState>, cx: &gpui::App) -> String {
@@ -319,6 +327,20 @@ impl Wizard {
             true,
         );
         let (app_preset_sel, _) = make_select(window, cx, presets::popular_apps(), None, true);
+        let (debloat_keep_sel, _) = make_select(
+            window,
+            cx,
+            presets::debloat_keep_options(form.perfil),
+            None,
+            true,
+        );
+        let (debloat_remove_sel, _) = make_select(
+            window,
+            cx,
+            presets::debloat_remove_options(form.perfil),
+            None,
+            true,
+        );
         let (game_preset_sel, _) = make_select(window, cx, presets::popular_games(), None, true);
         let initial_lib_size = match &form.biblioteca {
             LibraryChoice::Criar(s) => Some(s.as_str()),
@@ -476,6 +498,40 @@ impl Wizard {
                 },
             ),
             cx.subscribe_in(
+                &debloat_keep_sel,
+                window,
+                |this, sel, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(pkg)) = ev else {
+                        return;
+                    };
+                    let current = text_of(&this.inputs.manter, cx);
+                    let updated = presets::append_unique(&current, pkg);
+                    this.form.manter = updated.clone();
+                    this.inputs
+                        .manter
+                        .update(cx, |s, cx| s.set_value(updated, window, cx));
+                    sel.update(cx, |s, cx| s.set_selected_index(None, window, cx));
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &debloat_remove_sel,
+                window,
+                |this, sel, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(pkg)) = ev else {
+                        return;
+                    };
+                    let current = text_of(&this.inputs.remover, cx);
+                    let updated = presets::append_unique(&current, pkg);
+                    this.form.remover = updated.clone();
+                    this.inputs
+                        .remover
+                        .update(cx, |s, cx| s.set_value(updated, window, cx));
+                    sel.update(cx, |s, cx| s.set_selected_index(None, window, cx));
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
                 &game_preset_sel,
                 window,
                 |this, sel, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
@@ -543,6 +599,8 @@ impl Wizard {
             teclado: teclado_sel,
             fuso: fuso_sel,
             app_preset: app_preset_sel,
+            debloat_keep: debloat_keep_sel,
+            debloat_remove: debloat_remove_sel,
             game_preset: game_preset_sel,
             lib_tamanho: lib_tamanho_sel,
             lib_particao: lib_particao_sel,
@@ -1053,12 +1111,14 @@ impl Wizard {
     // ---- passos ----
 
     fn step_disco(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut list = div().flex().flex_col().gap_2();
+        let mut list = div().w_full().min_w_0().flex().flex_col().gap_2();
         for (i, d) in self.disks.iter().enumerate() {
             let selected = d.by_id == self.form.disco.trim();
             let by_id = d.by_id.clone();
             let mut item = div()
                 .id(("disk", i))
+                .w_full()
+                .min_w_0()
                 .cursor_pointer()
                 .p_3()
                 .rounded_lg()
@@ -1087,6 +1147,8 @@ impl Wizard {
                 .gap_1()
                 .child(
                     div()
+                        .w_full()
+                        .min_w_0()
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1095,13 +1157,14 @@ impl Wizard {
                             Icon::new(IconName::HardDrive)
                                 .w(px(16.))
                                 .h(px(16.))
+                                .flex_shrink_0()
                                 .text_color(if selected {
                                     cx.theme().primary
                                 } else {
                                     cx.theme().muted_foreground
                                 }),
                         )
-                        .child(div().font_semibold().child(d.summary())),
+                        .child(div().flex_1().min_w_0().font_semibold().child(d.summary())),
                 )
                 .child(ui::muted(cx, d.by_id.clone()));
             let mut tags = row();
@@ -1173,7 +1236,41 @@ impl Wizard {
             }
             mode_card = mode_card.child(ui::field(cx, t("field.tamanho"), control));
         }
+        let selected_disk_entry = self
+            .disks
+            .iter()
+            .find(|d| d.by_id == self.form.disco.trim())
+            .cloned();
+        if modo == Modo::DiscoInteiro
+            && let Some(d) = &selected_disk_entry
+            && d.mounted
+        {
+            if d.system_in_use {
+                mode_card = mode_card.child(
+                    ui::card(cx)
+                        .border_color(cx.theme().danger)
+                        .child(ui::colored(cx.theme().danger, t("disk.system_blocked"))),
+                );
+            } else {
+                mode_card = mode_card.child(
+                    ui::card(cx)
+                        .border_color(cx.theme().warning)
+                        .child(ui::muted(cx, t("disk.unmount_help")))
+                        .child(
+                            Checkbox::new("disco-unmount")
+                                .label(t("opt.unmount_disk"))
+                                .checked(self.options.unmount_disk)
+                                .on_click(cx.listener(|this, c: &bool, _, cx| {
+                                    this.options.unmount_disk = *c;
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
+        }
         div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_4()
@@ -1182,21 +1279,30 @@ impl Wizard {
                     .gap_3()
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_row()
-                            .items_center()
+                            .items_start()
                             .justify_between()
-                            .gap_2()
-                            .child(ui::muted(cx, t("wizard.disco.help")))
+                            .gap_3()
                             .child(
-                                Button::new("disks-reload")
-                                    .icon(Icon::new(IconName::RefreshCw))
-                                    .label(t("wizard.disks.reload"))
-                                    .outline()
-                                    .disabled(self.disks_loading)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.refresh_system(window, cx)
-                                    })),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(ui::muted(cx, t("wizard.disco.help"))),
+                            )
+                            .child(
+                                div().flex_shrink_0().child(
+                                    Button::new("disks-reload")
+                                        .icon(Icon::new(IconName::RefreshCw))
+                                        .label(t("wizard.disks.reload"))
+                                        .outline()
+                                        .disabled(self.disks_loading)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.refresh_system(window, cx)
+                                        })),
+                                ),
                             ),
                     )
                     .child(disks_block)
@@ -1405,45 +1511,210 @@ impl Wizard {
             .child(net_card)
     }
 
+    fn refresh_debloat_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keep_items = presets::debloat_keep_options(self.form.perfil);
+        self.selects.debloat_keep.update(cx, |s, cx| {
+            s.set_items(SearchableVec::new(keep_items), window, cx);
+            s.set_selected_index(None, window, cx);
+        });
+        let remove_items = presets::debloat_remove_options(self.form.perfil);
+        self.selects.debloat_remove.update(cx, |s, cx| {
+            s.set_items(SearchableVec::new(remove_items), window, cx);
+            s.set_selected_index(None, window, cx);
+        });
+    }
+
     fn step_debloat(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let perfil = self.form.perfil;
         let i = &self.inputs;
+        let s = &self.selects;
         let perfis = [
             ("perfil-min", "perfil.minimo", Perfil::Minimo),
             ("perfil-gamer", "perfil.gamer", Perfil::Gamer),
             ("perfil-agr", "perfil.agressivo", Perfil::Agressivo),
         ];
-        ui::card(cx)
-            .gap_3()
-            .child(ui::field(
-                cx,
-                t("field.perfil"),
-                row().children(perfis.into_iter().map(|(id, key, p)| {
-                    choice(id, t(key), perfil == p).on_click(cx.listener(move |this, _, _, cx| {
-                        this.form.perfil = p;
-                        cx.notify();
-                    }))
+        let split_csv = |text: &str| -> Vec<String> {
+            text.split(['\n', ','])
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let manter_list = split_csv(&text_of(&i.manter, cx));
+        let remover_list = split_csv(&text_of(&i.remover, cx));
+        let preview = render::debloat_preview(perfil, &manter_list, &remover_list);
+
+        let keep_col = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Select::new(&s.debloat_keep).placeholder(t("select.pick_keep")))
+            .child(Input::new(&i.manter));
+        let remove_col = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Select::new(&s.debloat_remove).placeholder(t("select.pick_remove")))
+            .child(Input::new(&i.remover));
+
+        let removed_list = if preview.removed.is_empty() {
+            div().child(ui::muted(cx, t("debloat.preview.none")))
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(preview.removed.iter().map(|pkg| {
+                    div()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(cx.theme().danger)
+                        .child(format!("− {}", presets::debloat_label(pkg)))
+                }))
+        };
+
+        let mut kept_list = div().flex().flex_col().gap_2();
+        if !preview.kept_user.is_empty() {
+            kept_list = kept_list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(ui::colored(
+                        cx.theme().success,
+                        t("debloat.preview.kept_user"),
+                    ))
+                    .children(preview.kept_user.iter().map(|pkg| {
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(cx.theme().success)
+                            .child(format!("✓ {}", presets::debloat_label(pkg)))
+                    })),
+            );
+        }
+        kept_list = kept_list.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(ui::muted(cx, t("debloat.preview.kept_protected")))
+                .children(preview.kept_protected.iter().map(|pkg| {
+                    div()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("• {}", presets::debloat_label(pkg)))
                 })),
-            ))
-            .child(ui::muted(
-                cx,
-                t(match perfil {
-                    Perfil::Minimo => "perfil.minimo.help",
-                    Perfil::Gamer => "perfil.gamer.help",
-                    Perfil::Agressivo => "perfil.agressivo.help",
-                }),
-            ))
-            .child(ui::two_col(
-                ui::field(cx, t("field.manter"), Input::new(&i.manter)),
-                ui::field(cx, t("field.remover"), Input::new(&i.remover)),
-            ))
-            .child(ui::field(
-                cx,
-                t("field.apps_preset"),
-                Select::new(&self.selects.app_preset).placeholder(t("select.pick_app")),
-            ))
-            .child(ui::field(cx, t("field.apps"), Input::new(&i.apps)))
-            .child(ui::muted(cx, t("wizard.apps.help")))
+        );
+
+        let preview_card = ui::section_card(cx, t("debloat.preview.title")).child(ui::two_col(
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(ui::badge(
+                    cx.theme().danger,
+                    tf(
+                        "debloat.preview.removed",
+                        &[("n", &preview.removed.len().to_string())],
+                    ),
+                ))
+                .child(
+                    div()
+                        .id("debloat-removed-scroll")
+                        .w_full()
+                        .min_w_0()
+                        .max_h(px(220.))
+                        .overflow_y_scroll()
+                        .p_2()
+                        .rounded_md()
+                        .bg(cx.theme().muted)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(removed_list),
+                ),
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(ui::badge(
+                    cx.theme().success,
+                    tf(
+                        "debloat.preview.kept",
+                        &[
+                            ("n", &preview.kept_protected.len().to_string()),
+                            ("user", &preview.kept_user.len().to_string()),
+                        ],
+                    ),
+                ))
+                .child(
+                    div()
+                        .id("debloat-kept-scroll")
+                        .w_full()
+                        .min_w_0()
+                        .max_h(px(220.))
+                        .overflow_y_scroll()
+                        .p_2()
+                        .rounded_md()
+                        .bg(cx.theme().muted)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(kept_list),
+                ),
+        ));
+
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                ui::card(cx)
+                    .gap_3()
+                    .child(ui::field(
+                        cx,
+                        t("field.perfil"),
+                        row().children(perfis.into_iter().map(|(id, key, p)| {
+                            choice(id, t(key), perfil == p).on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.form.perfil = p;
+                                    this.refresh_debloat_selects(window, cx);
+                                    cx.notify();
+                                },
+                            ))
+                        })),
+                    ))
+                    .child(ui::muted(
+                        cx,
+                        t(match perfil {
+                            Perfil::Minimo => "perfil.minimo.help",
+                            Perfil::Gamer => "perfil.gamer.help",
+                            Perfil::Agressivo => "perfil.agressivo.help",
+                        }),
+                    ))
+                    .child(ui::two_col(
+                        ui::field(cx, t("field.manter"), keep_col),
+                        ui::field(cx, t("field.remover"), remove_col),
+                    ))
+                    .child(ui::field(
+                        cx,
+                        t("field.apps_preset"),
+                        Select::new(&s.app_preset).placeholder(t("select.pick_app")),
+                    ))
+                    .child(ui::field(cx, t("field.apps"), Input::new(&i.apps)))
+                    .child(ui::muted(cx, t("wizard.apps.help"))),
+            )
+            .child(preview_card)
     }
 
     fn add_game(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1638,7 +1909,7 @@ impl Wizard {
     }
 
     fn step_revisao(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut col = div().flex().flex_col().gap_3();
+        let mut col = div().w_full().min_w_0().flex().flex_col().gap_3();
         if self.existing_install {
             col = col.child(ui::colored(cx.theme().danger, t("wizard.existing_install")));
         }
@@ -1694,30 +1965,32 @@ impl Wizard {
                             ],
                         ),
                     ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .children(plan.issues.iter().map(|issue| {
-                                let color = ui::severity_color(cx, issue.severity);
-                                let label = match issue.severity {
-                                    winplay_core::Severity::Error => t("severity.error"),
-                                    winplay_core::Severity::Warning => t("severity.warning"),
-                                    winplay_core::Severity::Info => t("severity.info"),
-                                };
-                                let mut item = ui::card(cx).border_color(color).child(
-                                    row()
-                                        .child(ui::colored(color, label))
-                                        .child(div().child(issue.message.clone())),
-                                );
-                                if let Some(hint) = &issue.hint {
-                                    item = item
-                                        .child(ui::muted(cx, tf("review.hint", &[("hint", hint)])));
-                                }
-                                item
-                            })),
-                    )
+                    .child(div().w_full().min_w_0().flex().flex_col().gap_1().children(
+                        plan.issues.iter().map(|issue| {
+                            let color = ui::severity_color(cx, issue.severity);
+                            let label = match issue.severity {
+                                winplay_core::Severity::Error => t("severity.error"),
+                                winplay_core::Severity::Warning => t("severity.warning"),
+                                winplay_core::Severity::Info => t("severity.info"),
+                            };
+                            let mut item = ui::card(cx).border_color(color).child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_row()
+                                    .items_start()
+                                    .gap_2()
+                                    .child(div().flex_shrink_0().child(ui::badge(color, label)))
+                                    .child(div().flex_1().min_w_0().child(issue.message.clone())),
+                            );
+                            if let Some(hint) = &issue.hint {
+                                item =
+                                    item.child(ui::muted(cx, tf("review.hint", &[("hint", hint)])));
+                            }
+                            item
+                        }),
+                    ))
                     .child(ui::heading(t("review.options")))
                     .child(
                         row().children([
@@ -1740,6 +2013,13 @@ impl Wizard {
                                 .checked(self.options.wipe)
                                 .on_click(cx.listener(|this, c: &bool, _, cx| {
                                     this.options.wipe = *c;
+                                    cx.notify();
+                                })),
+                            Checkbox::new("opt-unmount-disk")
+                                .label(t("opt.unmount_disk"))
+                                .checked(self.options.unmount_disk)
+                                .on_click(cx.listener(|this, c: &bool, _, cx| {
+                                    this.options.unmount_disk = *c;
                                     cx.notify();
                                 })),
                         ]),
@@ -1906,6 +2186,8 @@ impl Render for Wizard {
         }
 
         let mut col = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_4()

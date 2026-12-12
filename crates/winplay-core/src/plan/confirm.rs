@@ -60,6 +60,7 @@ impl ConfirmedPlan {
                 _ => None,
             },
             share_esp_with_windows: plan.options.share_esp_with_windows,
+            unmount_disk: plan.options.unmount_disk,
         })
     }
 }

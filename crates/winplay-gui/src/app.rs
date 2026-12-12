@@ -147,11 +147,11 @@ impl Render for AppView {
         });
 
         let content = match self.screen {
-            Screen::Home => div().child(self.home.clone()),
-            Screen::Wizard => div().child(self.wizard.clone()),
-            Screen::Install => div().child(self.install.clone()),
-            Screen::Games => div().child(self.games.clone()),
-            Screen::Doctor => div().child(self.doctor.clone()),
+            Screen::Home => div().w_full().min_w_0().child(self.home.clone()),
+            Screen::Wizard => div().w_full().min_w_0().child(self.wizard.clone()),
+            Screen::Install => div().w_full().min_w_0().child(self.install.clone()),
+            Screen::Games => div().w_full().min_w_0().child(self.games.clone()),
+            Screen::Doctor => div().w_full().min_w_0().child(self.doctor.clone()),
         };
 
         let theme_icon = if is_dark {

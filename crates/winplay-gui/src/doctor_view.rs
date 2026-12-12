@@ -135,11 +135,13 @@ impl Render for DoctorView {
                 }
                 ui::card(cx).child(
                     div()
+                        .w_full()
+                        .min_w_0()
                         .flex()
                         .flex_row()
                         .items_start()
                         .gap_3()
-                        .child(div().w(px(72.)).flex().child(ui::badge(
+                        .child(div().w(px(72.)).flex_shrink_0().flex().child(ui::badge(
                             ui::status_color(cx, c.status),
                             status_label(c.status),
                         )))
@@ -153,19 +155,28 @@ impl Render for DoctorView {
             .map(|l| div().text_sm().child(format!("- {l}")))
             .collect();
         div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_4()
             .child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(ui::page_header(cx, t("doctor.title"), t("doctor.subtitle")))
+                    .child(div().flex_1().min_w_0().child(ui::page_header(
+                        cx,
+                        t("doctor.title"),
+                        t("doctor.subtitle"),
+                    )))
                     .child(
                         div()
+                            .flex_shrink_0()
                             .flex()
                             .flex_row()
                             .gap_2()

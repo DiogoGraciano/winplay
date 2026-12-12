@@ -54,6 +54,9 @@ pub struct PartitionRequest {
     pub existing_games: Option<Uuid>,
     /// Aceita ESP existente que já tem `\EFI\Microsoft\Boot\BCD`.
     pub share_esp_with_windows: bool,
+    /// Em `disco-inteiro`, desmonta antes montagens comuns de dados (nunca o sistema Linux).
+    #[serde(default)]
+    pub unmount_disk: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
