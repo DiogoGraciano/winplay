@@ -8,10 +8,12 @@ use gpui::{
     Styled, Subscription, Window, div, prelude::*, px,
 };
 use gpui_component::Icon;
+use gpui_component::IndexPath;
 use gpui_component::StyledExt as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState};
+use gpui_component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_component::{ActiveTheme, Disableable};
 use gpui_kit_assets::IconName;
 use winplay_core::config::{Config, EXAMPLE, EspMode, Jogo, Modo, Perfil, Retorno, Senha, Shell};
@@ -27,6 +29,7 @@ use crate::form::{FormValues, LibraryChoice, needs_overwrite_warning, save_yaml}
 use crate::i18n::{t, tf};
 use crate::install_view::StartRequest;
 use crate::picker::{PickKind, pick_path};
+use crate::presets::{self, CUSTOM_VALUE, OptionItem};
 use crate::tasks::spawn_job;
 use crate::ui;
 
@@ -102,6 +105,56 @@ struct Inputs {
     biblioteca: Entity<InputState>,
 }
 
+type OptSelect = Entity<SelectState<SearchableVec<OptionItem>>>;
+
+struct Selects {
+    tamanho: OptSelect,
+    particao: OptSelect,
+    edicao: OptSelect,
+    idioma: OptSelect,
+    teclado: OptSelect,
+    fuso: OptSelect,
+    app_preset: OptSelect,
+    game_preset: OptSelect,
+    lib_tamanho: OptSelect,
+    lib_particao: OptSelect,
+}
+
+#[derive(Default)]
+struct CustomFlags {
+    tamanho: bool,
+    particao: bool,
+    edicao: bool,
+    idioma: bool,
+    teclado: bool,
+    fuso: bool,
+    lib_tamanho: bool,
+    lib_particao: bool,
+}
+
+fn make_select(
+    window: &mut Window,
+    cx: &mut Context<Wizard>,
+    items: Vec<OptionItem>,
+    initial: Option<&str>,
+    searchable: bool,
+) -> (OptSelect, bool) {
+    let idx = initial.and_then(|v| presets::find_index(&items, v));
+    let is_custom = idx
+        .and_then(|i| items.get(i))
+        .is_some_and(|item| item.value == CUSTOM_VALUE);
+    let state = cx.new(|cx| {
+        SelectState::new(
+            SearchableVec::new(items),
+            idx.map(IndexPath::new),
+            window,
+            cx,
+        )
+        .searchable(searchable)
+    });
+    (state, is_custom)
+}
+
 fn input(
     window: &mut Window,
     cx: &mut Context<Wizard>,
@@ -144,10 +197,14 @@ pub struct Wizard {
     form: FormValues,
     base: Config,
     inputs: Inputs,
+    selects: Selects,
+    custom: CustomFlags,
+    _select_subs: Vec<Subscription>,
     disks: Vec<DiskEntry>,
     disks_loading: bool,
     disks_error: Option<String>,
     iso_editions: Vec<String>,
+    iso_languages: Vec<String>,
     iso_scanning: bool,
     existing_install: bool,
     loaded_hash: Option<String>,
@@ -218,15 +275,302 @@ impl Wizard {
                 false,
             ),
         };
+        let custom_label = t("select.custom");
+        let (tamanho_sel, tamanho_custom) = make_select(
+            window,
+            cx,
+            presets::windows_sizes(custom_label),
+            Some(&form.tamanho),
+            false,
+        );
+        let (particao_sel, particao_custom) = make_select(
+            window,
+            cx,
+            vec![OptionItem::custom(custom_label)],
+            Some(&form.particao),
+            false,
+        );
+        let (edicao_sel, edicao_custom) = make_select(
+            window,
+            cx,
+            presets::editions(&[], custom_label),
+            Some(&form.edicao),
+            false,
+        );
+        let (idioma_sel, idioma_custom) = make_select(
+            window,
+            cx,
+            presets::languages(&[], custom_label),
+            Some(&form.idioma),
+            true,
+        );
+        let (teclado_sel, teclado_custom) = make_select(
+            window,
+            cx,
+            presets::keyboards(custom_label),
+            Some(&form.teclado),
+            true,
+        );
+        let (fuso_sel, fuso_custom) = make_select(
+            window,
+            cx,
+            presets::timezones(custom_label),
+            Some(&form.fuso),
+            true,
+        );
+        let (app_preset_sel, _) = make_select(window, cx, presets::popular_apps(), None, true);
+        let (game_preset_sel, _) = make_select(window, cx, presets::popular_games(), None, true);
+        let initial_lib_size = match &form.biblioteca {
+            LibraryChoice::Criar(s) => Some(s.as_str()),
+            _ => None,
+        };
+        let initial_lib_part = match &form.biblioteca {
+            LibraryChoice::Existente(s) => Some(s.as_str()),
+            _ => None,
+        };
+        let (lib_tamanho_sel, lib_tamanho_custom) = make_select(
+            window,
+            cx,
+            presets::library_sizes(custom_label),
+            initial_lib_size,
+            false,
+        );
+        let (lib_particao_sel, lib_particao_custom) = make_select(
+            window,
+            cx,
+            vec![OptionItem::custom(custom_label)],
+            initial_lib_part,
+            false,
+        );
+
+        let select_subs = vec![
+            cx.subscribe_in(
+                &tamanho_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.tamanho = true;
+                    } else {
+                        this.custom.tamanho = false;
+                        this.form.tamanho = val.clone();
+                        this.inputs
+                            .tamanho
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &particao_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.particao = true;
+                    } else {
+                        this.custom.particao = false;
+                        this.form.particao = val.clone();
+                        this.inputs
+                            .particao
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &edicao_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.edicao = true;
+                    } else {
+                        this.custom.edicao = false;
+                        this.form.edicao = val.clone();
+                        this.inputs
+                            .edicao
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &idioma_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.idioma = true;
+                    } else {
+                        this.custom.idioma = false;
+                        this.form.idioma = val.clone();
+                        this.inputs
+                            .idioma
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &teclado_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.teclado = true;
+                    } else {
+                        this.custom.teclado = false;
+                        this.form.teclado = val.clone();
+                        this.inputs
+                            .teclado
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &fuso_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.fuso = true;
+                    } else {
+                        this.custom.fuso = false;
+                        this.form.fuso = val.clone();
+                        this.inputs
+                            .fuso
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &app_preset_sel,
+                window,
+                |this, sel, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(app_id)) = ev else {
+                        return;
+                    };
+                    let current = text_of(&this.inputs.apps, cx);
+                    let updated = presets::append_unique(&current, app_id);
+                    this.form.apps_winget = updated.clone();
+                    this.inputs
+                        .apps
+                        .update(cx, |s, cx| s.set_value(updated, window, cx));
+                    sel.update(cx, |s, cx| s.set_selected_index(None, window, cx));
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &game_preset_sel,
+                window,
+                |this, sel, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(slug)) = ev else {
+                        return;
+                    };
+                    if let Some(jogo) = presets::game_by_slug(slug)
+                        && !this
+                            .form
+                            .jogos
+                            .iter()
+                            .any(|g| g.nome == jogo.nome || g.steam_id == jogo.steam_id)
+                    {
+                        this.form.jogos.push(jogo);
+                    }
+                    sel.update(cx, |s, cx| s.set_selected_index(None, window, cx));
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &lib_tamanho_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.lib_tamanho = true;
+                    } else {
+                        this.custom.lib_tamanho = false;
+                        this.form.biblioteca = LibraryChoice::Criar(val.clone());
+                        this.inputs
+                            .biblioteca
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
+                &lib_particao_sel,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<OptionItem>>, window, cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    if val == CUSTOM_VALUE {
+                        this.custom.lib_particao = true;
+                    } else {
+                        this.custom.lib_particao = false;
+                        this.form.biblioteca = LibraryChoice::Existente(val.clone());
+                        this.inputs
+                            .biblioteca
+                            .update(cx, |s, cx| s.set_value(val.clone(), window, cx));
+                    }
+                    cx.notify();
+                },
+            ),
+        ];
+
+        let selects = Selects {
+            tamanho: tamanho_sel,
+            particao: particao_sel,
+            edicao: edicao_sel,
+            idioma: idioma_sel,
+            teclado: teclado_sel,
+            fuso: fuso_sel,
+            app_preset: app_preset_sel,
+            game_preset: game_preset_sel,
+            lib_tamanho: lib_tamanho_sel,
+            lib_particao: lib_particao_sel,
+        };
+        let custom = CustomFlags {
+            tamanho: tamanho_custom,
+            particao: particao_custom,
+            edicao: edicao_custom,
+            idioma: idioma_custom,
+            teclado: teclado_custom,
+            fuso: fuso_custom,
+            lib_tamanho: lib_tamanho_custom,
+            lib_particao: lib_particao_custom,
+        };
+
         let mut wizard = Self {
             step: Step::Disco,
             form,
             base,
             inputs,
+            selects,
+            custom,
+            _select_subs: select_subs,
             disks: Vec::new(),
             disks_loading: false,
             disks_error: None,
             iso_editions: Vec::new(),
+            iso_languages: Vec::new(),
             iso_scanning: false,
             existing_install: false,
             loaded_hash,
@@ -241,7 +585,7 @@ impl Wizard {
             request: None,
             started: false,
         };
-        wizard.refresh_system(cx);
+        wizard.refresh_system(window, cx);
         wizard
     }
 
@@ -250,33 +594,81 @@ impl Wizard {
     }
 
     /// Lê os discos e confere se já existe uma instalação (o assistente só serve para a primeira).
-    fn refresh_system(&mut self, cx: &mut Context<Self>) {
+    fn refresh_system(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.disks_loading {
             return;
         }
         self.disks_loading = true;
         cx.notify();
-        spawn_job(
-            cx,
-            |_| {
-                (
-                    load_disks(&EXEC),
-                    store().load().map(|s| s.is_some()).unwrap_or(false),
-                )
-            },
-            |_, _, _| {},
-            |this, (disks, existing), _| {
+        cx.spawn_in(window, async move |this, cx| {
+            let (disks, existing) = cx
+                .background_executor()
+                .spawn(async move {
+                    (
+                        load_disks(&EXEC),
+                        store().load().map(|s| s.is_some()).unwrap_or(false),
+                    )
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.disks_loading = false;
                 this.existing_install = existing;
                 match disks {
                     Ok(d) => {
                         this.disks = d;
                         this.disks_error = None;
+                        this.refresh_partition_selects(window, cx);
                     }
                     Err(e) => this.disks_error = Some(e),
                 }
-            },
-        );
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Atualiza os seletores de partição existente (alvo e biblioteca NTFS) com base no `lsblk`.
+    fn refresh_partition_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let custom_label = t("select.custom");
+        let selected_disk = self.form.disco.trim();
+        let mut target_items: Vec<OptionItem> = self
+            .disks
+            .iter()
+            .filter(|d| selected_disk.is_empty() || d.by_id == selected_disk)
+            .flat_map(|d| d.partition_list.iter())
+            .map(|p| OptionItem::new(p.summary(), p.by_partuuid.clone()))
+            .collect();
+        target_items.push(OptionItem::custom(custom_label));
+        let cur_part = text_of(&self.inputs.particao, cx);
+        let target_idx = presets::find_index(&target_items, &cur_part);
+        self.custom.particao = target_idx
+            .and_then(|i| target_items.get(i))
+            .is_some_and(|i| i.value == CUSTOM_VALUE);
+        self.selects.particao.update(cx, |s, cx| {
+            s.set_items(SearchableVec::new(target_items), window, cx);
+            s.set_selected_index(target_idx.map(IndexPath::new), window, cx);
+        });
+
+        let mut ntfs_items: Vec<OptionItem> = self
+            .disks
+            .iter()
+            .flat_map(|d| d.partition_list.iter())
+            .filter(|p| p.fstype.as_deref() == Some("ntfs"))
+            .map(|p| OptionItem::new(p.summary(), p.by_partuuid.clone()))
+            .collect();
+        ntfs_items.push(OptionItem::custom(custom_label));
+        let cur_lib = match &self.form.biblioteca {
+            LibraryChoice::Existente(_) => text_of(&self.inputs.biblioteca, cx),
+            _ => String::new(),
+        };
+        let lib_idx = presets::find_index(&ntfs_items, &cur_lib);
+        self.custom.lib_particao = lib_idx
+            .and_then(|i| ntfs_items.get(i))
+            .is_some_and(|i| i.value == CUSTOM_VALUE);
+        self.selects.lib_particao.update(cx, |s, cx| {
+            s.set_items(SearchableVec::new(ntfs_items), window, cx);
+            s.set_selected_index(lib_idx.map(IndexPath::new), window, cx);
+        });
     }
 
     /// Copia o texto dos campos para o formulário.
@@ -533,7 +925,7 @@ impl Wizard {
                 this.inputs
                     .iso
                     .update(cx, |s, cx| s.set_value(text, window, cx));
-                this.inspect_iso(path, cx);
+                this.inspect_iso(path, window, cx);
             },
             |this, err, _| {
                 this.error = Some(err);
@@ -541,31 +933,100 @@ impl Wizard {
         );
     }
 
-    /// Lê as edições disponíveis na ISO escolhida para oferecer seleção por clique.
-    fn inspect_iso(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Lê as edições e idiomas disponíveis na ISO escolhida e atualiza os seletores.
+    fn inspect_iso(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.iso_scanning = true;
         self.iso_editions.clear();
+        self.iso_languages.clear();
         cx.notify();
-        spawn_job(
-            cx,
-            move |_| {
-                let e = env();
-                SevenZipIso { env: e }
-                    .inspect(&path)
-                    .map(|info| {
-                        info.images
-                            .into_iter()
-                            .map(|img| img.name)
-                            .collect::<Vec<_>>()
+        cx.spawn_in(window, async move |this, cx| {
+            let scanned = cx
+                .background_executor()
+                .spawn(async move {
+                    let e = env();
+                    SevenZipIso { env: e }.inspect(&path).ok().map(|info| {
+                        let mut editions = Vec::new();
+                        let mut languages = Vec::new();
+                        for img in info.images {
+                            if !editions.contains(&img.name) {
+                                editions.push(img.name);
+                            }
+                            for lang in img.languages {
+                                if !languages
+                                    .iter()
+                                    .any(|l: &String| l.eq_ignore_ascii_case(&lang))
+                                {
+                                    languages.push(lang);
+                                }
+                            }
+                        }
+                        (editions, languages)
                     })
-                    .unwrap_or_default()
-            },
-            |_, _, _| {},
-            |this, editions, _| {
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.iso_scanning = false;
-                this.iso_editions = editions;
-            },
-        );
+                if let Some((editions, languages)) = scanned {
+                    this.iso_editions = editions;
+                    this.iso_languages = languages;
+                    this.apply_iso_selects(window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn apply_iso_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let custom_label = t("select.custom");
+        if !self.iso_editions.is_empty() {
+            let items = presets::editions(&self.iso_editions, custom_label);
+            let cur = text_of(&self.inputs.edicao, cx);
+            let chosen = if self
+                .iso_editions
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(cur.trim()))
+            {
+                cur
+            } else {
+                let first = self.iso_editions[0].clone();
+                self.form.edicao = first.clone();
+                self.inputs
+                    .edicao
+                    .update(cx, |s, cx| s.set_value(first.clone(), window, cx));
+                first
+            };
+            let idx = presets::find_index(&items, &chosen);
+            self.custom.edicao = false;
+            self.selects.edicao.update(cx, |s, cx| {
+                s.set_items(SearchableVec::new(items), window, cx);
+                s.set_selected_index(idx.map(IndexPath::new), window, cx);
+            });
+        }
+        if !self.iso_languages.is_empty() {
+            let items = presets::languages(&self.iso_languages, custom_label);
+            let cur = text_of(&self.inputs.idioma, cx);
+            let chosen = if self
+                .iso_languages
+                .iter()
+                .any(|l| l.eq_ignore_ascii_case(cur.trim()))
+            {
+                cur
+            } else {
+                let first = self.iso_languages[0].clone();
+                self.form.idioma = first.clone();
+                self.inputs
+                    .idioma
+                    .update(cx, |s, cx| s.set_value(first.clone(), window, cx));
+                first
+            };
+            let idx = presets::find_index(&items, &chosen);
+            self.custom.idioma = false;
+            self.selects.idioma.update(cx, |s, cx| {
+                s.set_items(SearchableVec::new(items), window, cx);
+                s.set_selected_index(idx.map(IndexPath::new), window, cx);
+            });
+        }
     }
 
     /// Abre o gerenciador de arquivos nativo para escolher a pasta opcional de drivers.
@@ -618,6 +1079,7 @@ impl Wizard {
                     this.inputs
                         .disco
                         .update(cx, |s, cx| s.set_value(by_id.clone(), window, cx));
+                    this.refresh_partition_selects(window, cx);
                     cx.notify();
                 }))
                 .flex()
@@ -692,18 +1154,24 @@ impl Wizard {
                 }),
             ));
         if modo == Modo::ParticaoExistente {
-            mode_card = mode_card.child(ui::field(
-                cx,
-                t("field.particao"),
-                Input::new(&self.inputs.particao),
-            ));
+            let mut control =
+                div().flex().flex_col().gap_2().child(
+                    Select::new(&self.selects.particao).placeholder(t("select.pick_particao")),
+                );
+            if self.custom.particao {
+                control = control.child(Input::new(&self.inputs.particao));
+            }
+            mode_card = mode_card.child(ui::field(cx, t("field.particao"), control));
         }
         if modo == Modo::EspacoLivre {
-            mode_card = mode_card.child(ui::field(
-                cx,
-                t("field.tamanho"),
-                Input::new(&self.inputs.tamanho),
-            ));
+            let mut control =
+                div().flex().flex_col().gap_2().child(
+                    Select::new(&self.selects.tamanho).placeholder(t("select.pick_tamanho")),
+                );
+            if self.custom.tamanho {
+                control = control.child(Input::new(&self.inputs.tamanho));
+            }
+            mode_card = mode_card.child(ui::field(cx, t("field.tamanho"), control));
         }
         div()
             .flex()
@@ -726,9 +1194,9 @@ impl Wizard {
                                     .label(t("wizard.disks.reload"))
                                     .outline()
                                     .disabled(self.disks_loading)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.refresh_system(cx)),
-                                    ),
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.refresh_system(window, cx)
+                                    })),
                             ),
                     )
                     .child(disks_block)
@@ -776,7 +1244,7 @@ impl Wizard {
 
     fn step_iso(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let i = &self.inputs;
-        let current_edition = text_of(&i.edicao, cx);
+        let s = &self.selects;
         let iso_row = div()
             .flex()
             .flex_row()
@@ -797,40 +1265,61 @@ impl Wizard {
         if self.iso_scanning {
             iso_card = iso_card.child(ui::muted(cx, t("wizard.iso.scanning")));
         } else if !self.iso_editions.is_empty() {
-            let edition_buttons = self.iso_editions.iter().enumerate().map(|(idx, name)| {
-                let selected = current_edition.trim() == name;
-                let value = name.clone();
-                let btn = Button::new(("iso-ed", idx)).label(name.clone());
-                let btn = if selected {
-                    btn.primary()
-                } else {
-                    btn.outline()
-                };
-                btn.on_click(cx.listener(move |this, _, window, cx| {
-                    this.form.edicao = value.clone();
-                    this.inputs
-                        .edicao
-                        .update(cx, |s, cx| s.set_value(value.clone(), window, cx));
-                    cx.notify();
-                }))
-            });
-            iso_card = iso_card.child(ui::field(
-                cx,
-                t("wizard.iso.editions"),
-                row().children(edition_buttons),
+            iso_card = iso_card.child(ui::colored(
+                cx.theme().success,
+                tf(
+                    "wizard.iso.detected",
+                    &[("editions", &self.iso_editions.len().to_string())],
+                ),
             ));
         }
-        iso_card = iso_card
-            .child(ui::field(cx, t("field.edicao"), Input::new(&i.edicao)))
+
+        let mut edicao_ctrl = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Select::new(&s.edicao).placeholder(t("select.pick_edicao")));
+        if self.custom.edicao {
+            edicao_ctrl = edicao_ctrl.child(Input::new(&i.edicao));
+        }
+
+        let mut idioma_ctrl = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Select::new(&s.idioma).placeholder(t("select.pick_idioma")));
+        if self.custom.idioma {
+            idioma_ctrl = idioma_ctrl.child(Input::new(&i.idioma));
+        }
+
+        let mut teclado_ctrl = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Select::new(&s.teclado).placeholder(t("select.pick_teclado")));
+        if self.custom.teclado {
+            teclado_ctrl = teclado_ctrl.child(Input::new(&i.teclado));
+        }
+
+        let mut fuso_ctrl = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Select::new(&s.fuso).placeholder(t("select.pick_fuso")));
+        if self.custom.fuso {
+            fuso_ctrl = fuso_ctrl.child(Input::new(&i.fuso));
+        }
+
+        iso_card
+            .child(ui::field(cx, t("field.edicao"), edicao_ctrl))
             .child(ui::two_col(
-                ui::field(cx, t("field.idioma"), Input::new(&i.idioma)),
-                ui::field(cx, t("field.teclado"), Input::new(&i.teclado)),
+                ui::field(cx, t("field.idioma"), idioma_ctrl),
+                ui::field(cx, t("field.teclado"), teclado_ctrl),
             ))
             .child(ui::two_col(
-                ui::field(cx, t("field.fuso"), Input::new(&i.fuso)),
+                ui::field(cx, t("field.fuso"), fuso_ctrl),
                 ui::field(cx, t("field.chave"), Input::new(&i.chave)),
-            ));
-        iso_card
+            ))
     }
 
     fn step_conta(&mut self, cx: &mut Context<Self>) -> gpui::Div {
@@ -948,6 +1437,11 @@ impl Wizard {
                 ui::field(cx, t("field.manter"), Input::new(&i.manter)),
                 ui::field(cx, t("field.remover"), Input::new(&i.remover)),
             ))
+            .child(ui::field(
+                cx,
+                t("field.apps_preset"),
+                Select::new(&self.selects.app_preset).placeholder(t("select.pick_app")),
+            ))
             .child(ui::field(cx, t("field.apps"), Input::new(&i.apps)))
             .child(ui::muted(cx, t("wizard.apps.help")))
     }
@@ -1020,6 +1514,11 @@ impl Wizard {
             } else {
                 games
             })
+            .child(ui::field(
+                cx,
+                t("field.jogos_preset"),
+                Select::new(&self.selects.game_preset).placeholder(t("select.pick_game")),
+            ))
             .child(
                 row()
                     .child(Input::new(&n.game_nome))
@@ -1070,18 +1569,24 @@ impl Wizard {
         match lib {
             LibraryChoice::Nenhuma => {}
             LibraryChoice::Criar(_) => {
-                col = col.child(ui::field(
-                    cx,
-                    t("field.lib_tamanho"),
-                    Input::new(&n.biblioteca),
-                ));
+                let mut ctrl = div().flex().flex_col().gap_2().child(
+                    Select::new(&self.selects.lib_tamanho)
+                        .placeholder(t("select.pick_lib_tamanho")),
+                );
+                if self.custom.lib_tamanho {
+                    ctrl = ctrl.child(Input::new(&n.biblioteca));
+                }
+                col = col.child(ui::field(cx, t("field.lib_tamanho"), ctrl));
             }
             LibraryChoice::Existente(_) => {
-                col = col.child(ui::field(
-                    cx,
-                    t("field.lib_partuuid"),
-                    Input::new(&n.biblioteca),
-                ));
+                let mut ctrl = div().flex().flex_col().gap_2().child(
+                    Select::new(&self.selects.lib_particao)
+                        .placeholder(t("select.pick_lib_particao")),
+                );
+                if self.custom.lib_particao {
+                    ctrl = ctrl.child(Input::new(&n.biblioteca));
+                }
+                col = col.child(ui::field(cx, t("field.lib_partuuid"), ctrl));
             }
         }
         col.child(ui::heading(t("wizard.sessao.title")))

@@ -11,6 +11,7 @@ mod home_view;
 mod i18n;
 mod install_view;
 mod picker;
+mod presets;
 mod tasks;
 #[cfg(test)]
 mod test_plans;

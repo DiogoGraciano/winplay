@@ -7,6 +7,37 @@ use winplay_core::exec::Executor;
 use winplay_proto::ByteSize;
 
 pub const BY_ID_DIR: &str = "/dev/disk/by-id";
+pub const BY_PARTUUID_DIR: &str = "/dev/disk/by-partuuid";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionEntry {
+    pub partuuid: String,
+    pub by_partuuid: String,
+    pub device: String,
+    pub size: ByteSize,
+    pub fstype: Option<String>,
+    pub label: Option<String>,
+    pub mounted: bool,
+}
+
+impl PartitionEntry {
+    pub fn summary(&self) -> String {
+        let mut parts = vec![self.device.clone(), self.size.human()];
+        match &self.fstype {
+            Some(fs) => parts.push(fs.clone()),
+            None => parts.push("vazia".into()),
+        }
+        if let Some(label) = &self.label
+            && !label.is_empty()
+        {
+            parts.push(label.clone());
+        }
+        if self.mounted {
+            parts.push("montada".into());
+        }
+        parts.join(" · ")
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskEntry {
@@ -21,6 +52,7 @@ pub struct DiskEntry {
     pub mounted: bool,
     pub mounts: Vec<String>,
     pub partitions: usize,
+    pub partition_list: Vec<PartitionEntry>,
 }
 
 /// Remove sufixos de partição e o que não identifica o disco inteiro.
@@ -54,6 +86,21 @@ pub fn build_disks(listing: &Listing, links: &[(String, PathBuf)]) -> Vec<DiskEn
         for dev in disk.subtree() {
             mounts.extend(dev.mounts().into_iter().map(str::to_string));
         }
+        let partition_list: Vec<PartitionEntry> = disk
+            .partitions()
+            .filter_map(|p| {
+                let partuuid = p.partuuid.clone()?;
+                Some(PartitionEntry {
+                    by_partuuid: format!("{BY_PARTUUID_DIR}/{partuuid}"),
+                    partuuid,
+                    device: p.path.clone(),
+                    size: ByteSize(p.size),
+                    fstype: p.fstype.clone(),
+                    label: p.label.clone(),
+                    mounted: p.is_mounted(),
+                })
+            })
+            .collect();
         out.push(DiskEntry {
             by_id: format!("{BY_ID_DIR}/{name}"),
             device: disk.path.clone(),
@@ -64,6 +111,7 @@ pub fn build_disks(listing: &Listing, links: &[(String, PathBuf)]) -> Vec<DiskEn
             mounted: !mounts.is_empty(),
             mounts,
             partitions: disk.partitions().count(),
+            partition_list,
         });
     }
     out.sort_by(|a, b| a.device.cmp(&b.device));
