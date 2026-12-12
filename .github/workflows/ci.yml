@@ -47,14 +47,14 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
 
   build-linux:
-    name: Linux — build release (x86_64)
+    name: Linux — build release (.deb, AppImage e tar.gz)
     runs-on: ubuntu-latest
     needs: [check, deny]
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Instalar dependências nativas (Linux / GPUI)
+      - name: Instalar dependências nativas (Linux / GPUI / empacotamento)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -69,25 +69,53 @@ jobs:
             libxcb-xfixes0-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
-            libvulkan-dev
+            libvulkan-dev \
+            file \
+            desktop-file-utils \
+            squashfs-tools
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Compilar binários release
         run: cargo build --release --locked
-      - name: Empacotar artefato Linux
+      - name: Empacotar tar.gz, .deb e AppImage
         run: |
+          VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
           mkdir -p dist
+
+          # tar.gz
           DESTDIR="$PWD/dist/winplay-linux-x86_64" PREFIX=/usr packaging/install.sh
-          tar -C dist -czf dist/winplay-linux-x86_64.tar.gz winplay-linux-x86_64
-          (cd dist && sha256sum winplay-linux-x86_64.tar.gz > winplay-linux-x86_64.tar.gz.sha256)
-          ls -lh dist/winplay-linux-x86_64.tar.gz dist/winplay-linux-x86_64.tar.gz.sha256
-      - name: Publicar artifact do build Linux
+          install -Dm644 LICENSE "$PWD/dist/winplay-linux-x86_64/usr/share/doc/winplay/LICENSE"
+          tar -C dist -czf "dist/winplay-${VERSION}-linux-x86_64.tar.gz" winplay-linux-x86_64
+          rm -rf dist/winplay-linux-x86_64
+
+          # .deb
+          VERSION="$VERSION" OUT_DIR="$PWD/dist" packaging/build-deb.sh
+
+          # AppImage
+          curl -fsSL -o /tmp/appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool-x86_64.AppImage
+          VERSION="$VERSION" OUT_DIR="$PWD/dist" APPIMAGETOOL=/tmp/appimagetool-x86_64.AppImage \
+            packaging/build-appimage.sh
+
+          (cd dist && sha256sum \
+            "winplay_${VERSION}_amd64.deb" \
+            "winplay-${VERSION}-x86_64.AppImage" \
+            "winplay-${VERSION}-linux-x86_64.tar.gz" \
+            > SHA256SUMS.txt)
+          ls -lh dist/
+      - name: Publicar artifacts do build Linux
         uses: actions/upload-artifact@v4
         with:
           name: winplay-linux-x86_64
           path: |
-            dist/winplay-linux-x86_64.tar.gz
-            dist/winplay-linux-x86_64.tar.gz.sha256
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
       - name: Criar ou atualizar GitHub Release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         env:
@@ -100,7 +128,16 @@ jobs:
           else
             TAG="latest"
             TITLE="winplay (latest)"
-            EXTRA_ARGS=(--notes "Build automático da branch \`main\` (commit \`${GITHUB_SHA::7}\`).")
+            NOTES=$(cat <<EOF
+          Build automático da branch \`main\` (commit \`${GITHUB_SHA::7}\`).
+
+          ### Pacotes Linux (x86_64)
+          - **\`.deb\`** (Debian / Ubuntu / derivados): instala binários, helpers privilegiados em \`/usr/lib/winplay\` e ação polkit automaticamente (\`sudo apt install ./winplay_*_amd64.deb\`).
+          - **\`.AppImage\`**: executável portátil. Para operações privilegiadas (\`install\`, \`play\`, \`uninstall\`), rode uma vez \`./winplay-*-x86_64.AppImage --install-helpers\` para instalar os helpers e a policy polkit no sistema (use \`--cli\` para acessar o CLI).
+          - **\`.tar.gz\`**: pacote genérico para extração manual ou empacotamento em outras distros.
+          EOF
+          )
+            EXTRA_ARGS=(--notes "$NOTES")
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -110,13 +147,17 @@ jobs:
               gh release edit "$TAG" --title "$TITLE" "${EXTRA_ARGS[@]}"
             fi
             gh release upload "$TAG" \
-              dist/winplay-linux-x86_64.tar.gz \
-              dist/winplay-linux-x86_64.tar.gz.sha256 \
+              dist/*.deb \
+              dist/*.AppImage \
+              dist/*.tar.gz \
+              dist/SHA256SUMS.txt \
               --clobber
           else
             gh release create "$TAG" \
-              dist/winplay-linux-x86_64.tar.gz \
-              dist/winplay-linux-x86_64.tar.gz.sha256 \
+              dist/*.deb \
+              dist/*.AppImage \
+              dist/*.tar.gz \
+              dist/SHA256SUMS.txt \
               --target "${GITHUB_SHA}" \
               --title "$TITLE" \
               "${EXTRA_ARGS[@]}"
