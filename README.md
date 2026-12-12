@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# LinuxToWin (winplay)
+# winplay
 
 Ferramenta para Linux que instala, a partir do próprio Linux, um Windows enxuto dedicado a jogos e depois abre um jogo nesse Windows com um comando. Feita para jogos com anti-cheat de kernel que não rodam no Proton nem em VM.
 

@@ -88,13 +88,27 @@ jobs:
           path: |
             dist/winplay-linux-x86_64.tar.gz
             dist/winplay-linux-x86_64.tar.gz.sha256
-      - name: Anexar ao GitHub Release (tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Criar ou atualizar GitHub Release
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="${TAG}"
+            EXTRA_ARGS=(--generate-notes)
+          else
+            TAG="latest"
+            TITLE="winplay (latest)"
+            EXTRA_ARGS=(--notes "Build automático da branch \`main\` (commit \`${GITHUB_SHA::7}\`).")
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "$TAG" == "latest" ]]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+                -f sha="${GITHUB_SHA}" -F force=true
+              gh release edit "$TAG" --title "$TITLE" "${EXTRA_ARGS[@]}"
+            fi
             gh release upload "$TAG" \
               dist/winplay-linux-x86_64.tar.gz \
               dist/winplay-linux-x86_64.tar.gz.sha256 \
@@ -103,5 +117,7 @@ jobs:
             gh release create "$TAG" \
               dist/winplay-linux-x86_64.tar.gz \
               dist/winplay-linux-x86_64.tar.gz.sha256 \
-              --generate-notes
+              --target "${GITHUB_SHA}" \
+              --title "$TITLE" \
+              "${EXTRA_ARGS[@]}"
           fi
