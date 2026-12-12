@@ -101,8 +101,10 @@ impl RegistryStore {
 
     pub fn forget(&self, id: Uuid) -> Result<()> {
         let reg = self.load(id)?;
-        if !reg.partitions.is_empty() {
-            return refuse("o registro ainda tem partições; rode o uninstall até o fim antes");
+        if reg.partitions.iter().any(|p| p.created) {
+            return refuse(
+                "o registro ainda tem partições criadas pelo winplay; rode o uninstall até o fim antes",
+            );
         }
         let _ = fs::remove_dir_all(self.data_dir(id));
         fs::remove_file(self.path(id)).ctx(|| "apagando o registro".into())

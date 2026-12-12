@@ -204,6 +204,7 @@ fn partition_and_uninstall_on_a_loop_device_touch_nothing_else() {
         caller_gid: 0,
         resolve: &resolve,
         sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+        allow_loop_devices: true,
     };
 
     // A tabela mudou entre o plano e a execução: recusado sem escrever nada.

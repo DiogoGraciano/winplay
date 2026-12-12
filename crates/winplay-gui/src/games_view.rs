@@ -11,9 +11,8 @@ use gpui_component::StyledExt as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
 use winplay_core::config::Config;
-use winplay_core::exec::{Cmd, Executor};
 use winplay_core::helper::Helper;
-use winplay_core::session::{self, Return};
+use winplay_core::session::{self, SessionError};
 use winplay_core::state::{Fase, State};
 use winplay_core::steam;
 use winplay_proto::Role;
@@ -33,34 +32,18 @@ pub fn real_launcher() -> Launcher {
     Arc::new(|game: Option<String>| {
         let config = Config::load(&config_path()).map_err(|e| e.to_string())?;
         let st = store();
-        let _lock = st
-            .lock(if game.is_some() {
-                "winplay-gui play"
-            } else {
-                "winplay-gui windows"
-            })
-            .map_err(|e| e.to_string())?;
-        let state = st
-            .load()
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| t("games.no_install").to_string())?;
-        let jogo = game
-            .as_deref()
-            .map(|g| session::find_game(&config, g))
-            .transpose()
-            .map_err(|e| e.to_string())?;
-        if state.fase != Fase::Finalizado {
-            return Err(tf("games.not_finished", &[("fase", state.fase.as_str())]));
-        }
         let helper = Helper::new(&EXEC);
-        let prepared =
-            session::prepare(env(), &helper, &state, &config, jogo).map_err(|e| e.to_string())?;
-        let action = match prepared.mode {
-            Return::Reboot => "reboot",
-            Return::Hibernate => "hibernate",
+        let lock_label = if game.is_some() {
+            "winplay-gui play"
+        } else {
+            "winplay-gui windows"
         };
-        EXEC.run_ok(&Cmd::mutate("systemctl", [action]))
-            .map_err(|e| e.to_string())?;
+        let prepared = session::launch(env(), &helper, &st, &config, game.as_deref(), lock_label)
+            .map_err(|e| match e {
+            SessionError::NoInstall => t("games.no_install").to_string(),
+            SessionError::NotInstalled(fase) => tf("games.not_finished", &[("fase", fase)]),
+            other => other.to_string(),
+        })?;
         Ok(prepared.warnings.join("; "))
     })
 }

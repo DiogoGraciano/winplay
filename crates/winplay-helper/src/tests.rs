@@ -43,6 +43,8 @@ struct FakeSystem {
     log: Mutex<Vec<Cmd>>,
     /// Partições que "aparecem" no lsblk quando o sgdisk roda.
     pending: Mutex<Vec<Pending>>,
+    /// Saída simulada do `wipefs -n` por dispositivo.
+    wipefs: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Clone)]
@@ -85,6 +87,7 @@ impl FakeSystem {
             mounts: Mutex::new(HashMap::new()),
             log: Mutex::new(Vec::new()),
             pending: Mutex::new(Vec::new()),
+            wipefs: Mutex::new(HashMap::new()),
         }
     }
 
@@ -268,6 +271,17 @@ impl Executor for FakeSystem {
                 }
                 Ok(Output::ok(""))
             }
+            "wipefs" => {
+                let dev = args.last().copied().unwrap_or("");
+                let out = self
+                    .wipefs
+                    .lock()
+                    .unwrap()
+                    .get(dev)
+                    .cloned()
+                    .unwrap_or_default();
+                Ok(Output::ok(out))
+            }
             _ => Ok(Output::ok("")),
         }
     }
@@ -305,6 +319,7 @@ impl Harness {
             caller_gid: 1000,
             resolve: &resolve,
             sleep: &|_| {},
+            allow_loop_devices: false,
         };
         handle(&ctx, flavor, req.op(), req)
     }
@@ -531,6 +546,146 @@ fn session_helper_only_accepts_passwordless_operations() {
         },
     );
     assert!(msg.contains("não é permitido"), "{msg}");
+    let msg = h.refused(
+        Flavor::Session,
+        &Request::Umount {
+            install_id: id,
+            role: Role::Esp,
+        },
+    );
+    assert!(msg.contains("não é permitido"), "{msg}");
+    let msg = h.refused(
+        Flavor::Session,
+        &Request::Umount {
+            install_id: id,
+            role: Role::Setup,
+        },
+    );
+    assert!(msg.contains("não é permitido"), "{msg}");
+}
+
+#[test]
+fn partition_refuses_loop_device_when_disallowed() {
+    let h = Harness::new();
+    let (mut req, _) = planned(SECOND_DISK, "nova");
+    req.disk.by_id = "/dev/disk/by-loop-inode/1-2".into();
+    let msg = h.refused(Flavor::Admin, &Request::Partition(Box::new(req)));
+    assert!(msg.contains("/dev/disk/by-id/"), "{msg}");
+    assert!(h.sys.mutations().is_empty());
+}
+
+#[test]
+fn partition_refuses_reused_target_when_wipefs_finds_signatures() {
+    let h = Harness::new();
+    // Cria uma partição "sem fstype no lsblk" no segundo disco, mas com assinatura no wipefs -n.
+    let reused_uuid = Uuid::from_u128(0x9999);
+    let mut l = h.sys.lsblk.lock().unwrap();
+    let disk = l["blockdevices"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|d| d["path"] == "/dev/nvme1n1")
+        .unwrap();
+    disk["children"].as_array_mut().unwrap().push(json!({
+        "name": "nvme1n1p2",
+        "path": "/dev/nvme1n1p2",
+        "type": "part",
+        "size": 100u64 << 30,
+        "start": 1050675200u64,
+        "partn": 2u64,
+        "partuuid": reused_uuid.to_string(),
+        "fstype": null,
+        "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+        "mountpoints": [null]
+    }));
+    drop(l);
+    h.sys.wipefs.lock().unwrap().insert(
+        "/dev/nvme1n1p2".into(),
+        "0x3  ntfs  [filesystem]  GAMEWIN\n".into(),
+    );
+
+    let yaml = format!(
+        "alvo:\n  disco: {SECOND_DISK}\n  modo: particao-existente\n  particao: /dev/disk/by-partuuid/{reused_uuid}\n  esp: nova\nwindows:\n  iso: /w.iso\n  edicao: Windows 11 Pro\n  usuario: jogador\n"
+    );
+    let config = Config::parse(&yaml).unwrap();
+    let host = FakeHost::new()
+        .link(SECOND_DISK, "/dev/nvme1n1")
+        .file("/sys/firmware/efi/x", "")
+        .file("/sys/class/tpm/tpm0/tpm_version_major", "2")
+        .file(
+            "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c",
+            vec![6, 0, 0, 0, 1],
+        )
+        .file(
+            "/proc/cpuinfo",
+            "model name: AMD Ryzen 7 5700X3D\nflags: sse4_2 popcnt\n",
+        );
+    let plan = plan::build(
+        Env {
+            exec: &h.sys,
+            host: &host,
+        },
+        &FakeIso,
+        &config,
+        PlanOptions::default(),
+        &mut SequentialIds(0x200),
+    );
+    assert!(plan.is_executable(), "{:#?}", plan.issues);
+    let (label, size) = plan.format_target().unwrap();
+    let size = size.to_string();
+    let confirmed = plan::confirm(
+        plan,
+        Confirmation {
+            label,
+            size: &size,
+            accept_data_loss: false,
+        },
+    )
+    .unwrap();
+    let req = confirmed.partition_request().unwrap();
+    let msg = h.refused(Flavor::Admin, &Request::Partition(Box::new(req)));
+    assert!(msg.contains("wipefs -n"), "{msg}");
+    assert!(h.sys.mutations().is_empty());
+}
+
+#[test]
+fn delete_partition_recovers_when_partition_is_already_absent_on_registered_disk() {
+    let h = Harness::new();
+    let req = partitioned(&h, SECOND_DISK, "nova");
+    let id = req.install_id;
+    let setup = req.layout.partition(Role::Setup).unwrap();
+    // Simula partição que nunca chegou a ser criada (ou já sumiu) no disco registrado.
+    {
+        let mut l = h.sys.lsblk.lock().unwrap();
+        let disk = l["blockdevices"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|d| d["path"] == "/dev/nvme1n1")
+            .unwrap();
+        disk["children"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|p| p["partuuid"] != setup.partuuid.to_string());
+    }
+    let before = h.sys.disk_commands().len();
+    h.ok::<Value>(&Request::DeletePartition {
+        install_id: id,
+        role: Role::Setup,
+    });
+    assert_eq!(
+        h.sys.disk_commands().len(),
+        before,
+        "sem sgdisk para partição já ausente"
+    );
+    let reg = h.registry(id);
+    assert!(
+        reg["partitions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["role"] != "setup")
+    );
 }
 
 #[test]
@@ -546,6 +701,7 @@ fn argv_operation_must_match_the_request() {
         caller_gid: 1000,
         resolve: &resolve,
         sleep: &|_| {},
+        allow_loop_devices: false,
     };
     let req = Request::Forget {
         install_id: Uuid::from_u128(1),
@@ -922,6 +1078,7 @@ fn full_install_flow_from_plan_to_finalize() {
         store: &store,
         cache_dir: h.dir.path().join("cache"),
         progress: &progress,
+        cancel: winplay_proto::exec::CancelToken::new(),
     };
     let secrets = Secrets {
         senha: Some(zeroize::Zeroizing::new("abc".into())),

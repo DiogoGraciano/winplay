@@ -12,6 +12,7 @@ use winplay_proto::helper::BootTarget;
 
 use crate::Env;
 use crate::config::Config;
+use crate::exec::{CancelToken, ExecError};
 use crate::helper::{Helper, HelperError};
 use crate::plan::{ConfirmedPlan, EspPlan, LibraryPlan};
 use crate::render::{self, RenderError, RenderInput, Secrets};
@@ -32,6 +33,8 @@ pub enum InstallError {
     Render(#[from] RenderError),
     #[error(transparent)]
     Prepare(#[from] PrepareError),
+    #[error("operação cancelada pelo usuário")]
+    Cancelled,
     #[error("{0}")]
     Invalid(String),
     #[error("{context}: {source}")]
@@ -61,6 +64,7 @@ pub struct Installer<'a> {
     /// Diretório de trabalho (cache). Recebe a imagem extraída e o payload.
     pub cache_dir: PathBuf,
     pub progress: &'a dyn Fn(&str),
+    pub cancel: CancelToken,
 }
 
 /// `~/.cache/winplay`, respeitando `XDG_CACHE_HOME`.
@@ -152,6 +156,9 @@ impl Installer<'_> {
         secrets: &Secrets,
     ) -> Result<(), InstallError> {
         (self.progress)("fase 3: preparando a WPSETUP");
+        if self.cancel.is_cancelled() {
+            return Err(InstallError::Cancelled);
+        }
         let work = self.cache_dir.join(state.install_id.to_string());
         let payload = work.join("payload");
         let stage_dir = work.join("stage");
@@ -186,11 +193,16 @@ impl Installer<'_> {
             work_dir: &stage_dir,
             payload_dir: &payload,
         };
-        let result = prepare::prepare(self.env.exec, &input, self.progress);
+        let result =
+            prepare::prepare_cancelable(self.env.exec, &input, &self.cancel, self.progress);
         // O payload tem a senha: some antes de qualquer outra coisa.
         let _ = fs::remove_dir_all(&work);
         let unmounted = self.helper.umount(state.install_id, Role::Setup);
-        state.checksums = result?;
+        state.checksums = match result {
+            Ok(c) => c,
+            Err(PrepareError::Exec(ExecError::Cancelled)) => return Err(InstallError::Cancelled),
+            Err(e) => return Err(e.into()),
+        };
         unmounted?;
         state.set_fase(Fase::Preparado);
         self.store.save(state)?;
@@ -199,6 +211,9 @@ impl Installer<'_> {
 
     /// Fase 4: backup do fallback da ESP, entrada UEFI da WPSETUP e `BootNext`.
     pub fn arm(&self, state: &mut State) -> Result<(), InstallError> {
+        if self.cancel.is_cancelled() {
+            return Err(InstallError::Cancelled);
+        }
         (self.progress)("fase 4: criando a entrada de boot da WPSETUP");
         if state.esp_existente {
             self.helper.esp_backup(state.install_id)?;

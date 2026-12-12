@@ -184,7 +184,7 @@ fn init(path: &Path, force: bool) -> Result<ExitCode> {
     std::fs::write(path, config::EXAMPLE)
         .with_context(|| format!("gravando {}", path.display()))?;
     println!("Criado {} a partir do exemplo.", path.display());
-    println!("(O assistente gráfico chega com o winplay-gui, no M6.)");
+    println!("(Você também pode configurar pela interface gráfica: `winplay-gui --assistente`.)");
     println!();
     println!("Preencha pelo menos:");
     println!(
@@ -241,16 +241,9 @@ fn doctor(json: bool) -> Result<ExitCode> {
         exec: &SystemExecutor,
         host: &RealHost,
     };
-    let mut checks = doctor::run(env);
-    let installed =
-        winplay_core::state::StateStore::new(winplay_core::state::StateStore::default_dir())
-            .load()
-            .ok()
-            .flatten()
-            .is_some_and(|s| s.fase == winplay_core::state::Fase::Finalizado);
-    if installed {
-        checks.extend(doctor::installed(env));
-    }
+    let store =
+        winplay_core::state::StateStore::new(winplay_core::state::StateStore::default_dir());
+    let checks = doctor::run_all(env, &store);
     if json {
         println!("{}", serde_json::to_string_pretty(&checks)?);
     } else {

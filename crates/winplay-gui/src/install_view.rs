@@ -6,7 +6,7 @@ use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, pre
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
 use winplay_core::config::Config;
-use winplay_core::exec::{Cmd, Executor};
+use winplay_core::exec::{CancelToken, Cmd, Executor};
 use winplay_core::helper::Helper;
 use winplay_core::install::{Installer, Progress, default_cache_dir};
 use winplay_core::plan::ConfirmedPlan;
@@ -16,7 +16,7 @@ use winplay_proto::helper::BootTarget;
 
 use crate::env::{EXEC, config_path, env, file_hash, store};
 use crate::i18n::{t, tf};
-use crate::tasks::spawn_job;
+use crate::tasks::{spawn_job, spawn_job_events};
 use crate::ui;
 
 /// Tudo o que `Installer::start` precisa. Só existe depois de o core aceitar a confirmação.
@@ -56,6 +56,7 @@ pub struct InstallView {
     state_error: Option<String>,
     lines: Vec<String>,
     busy: Option<&'static str>,
+    cancel: Option<CancelToken>,
     message: Option<(bool, String)>,
     can_reschedule: bool,
     confirm_reboot: bool,
@@ -70,6 +71,7 @@ impl InstallView {
             state_error: None,
             lines: Vec::new(),
             busy: None,
+            cancel: None,
             message: None,
             can_reschedule: false,
             confirm_reboot: false,
@@ -107,21 +109,29 @@ impl InstallView {
         if self.busy.is_some() {
             return;
         }
+        let cancel = CancelToken::new();
         self.busy = Some("install.busy.start");
+        self.cancel = Some(cancel.clone());
         self.lines.clear();
         self.message = None;
-        spawn_job(
+        spawn_job_events(
             cx,
-            move |progress| -> Result<(), String> {
+            move |emit| -> Result<(), String> {
                 let st = store();
                 let _lock = st.lock("winplay-gui install").map_err(|e| e.to_string())?;
                 let helper = Helper::new(&EXEC);
+                let progress = |line: &str| {
+                    // Lê o estado na thread de background para não fazer I/O na thread de UI.
+                    let snapshot = st.load().ok().flatten();
+                    emit((line.to_string(), snapshot));
+                };
                 let installer = Installer {
                     env: env(),
                     helper: &helper,
                     store: &st,
                     cache_dir: default_cache_dir(),
-                    progress,
+                    progress: &progress,
+                    cancel,
                 };
                 installer
                     .start(
@@ -134,12 +144,15 @@ impl InstallView {
                     .map_err(|e| e.to_string())
                 // `request` (e as senhas) é descartado ao sair daqui; `Secrets` zera a memória.
             },
-            |this, line, _| {
+            |this, (line, state), _| {
                 this.lines.push(line);
-                this.state = store().load().ok().flatten();
+                if state.is_some() {
+                    this.state = state;
+                }
             },
             |this, result, cx| {
                 this.busy = None;
+                this.cancel = None;
                 this.message = Some(match result {
                     Ok(()) => (true, t("install.armed").to_string()),
                     Err(e) => (false, tf("install.failed", &[("error", &e)])),
@@ -147,6 +160,14 @@ impl InstallView {
                 this.reload(cx);
             },
         );
+    }
+
+    fn cancel_install(&mut self, cx: &mut Context<Self>) {
+        if let Some(token) = &self.cancel {
+            token.cancel();
+            self.busy = Some("install.cancelling");
+            cx.notify();
+        }
     }
 
     fn check(&mut self, cx: &mut Context<Self>) {
@@ -171,6 +192,7 @@ impl InstallView {
                     store: &st,
                     cache_dir: default_cache_dir(),
                     progress,
+                    cancel: CancelToken::new(),
                 };
                 let progress = installer.check(&mut state).map_err(|e| e.to_string())?;
                 Ok(match progress {
@@ -269,6 +291,7 @@ impl InstallView {
                     store: &st,
                     cache_dir: default_cache_dir(),
                     progress,
+                    cancel: CancelToken::new(),
                 };
                 installer.reschedule(&state).map_err(|e| e.to_string())
             },
@@ -311,7 +334,8 @@ impl InstallView {
 impl Render for InstallView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.state.as_ref().map_or(0, |s| s.fase.number());
-        let installing = self.busy == Some("install.busy.start");
+        let installing =
+            self.busy == Some("install.busy.start") || self.busy == Some("install.cancelling");
         let phases: Vec<_> = PHASES
             .iter()
             .map(|(n, key)| {
@@ -357,6 +381,15 @@ impl Render for InstallView {
         let idle = self.busy.is_none();
 
         let mut actions = div().flex().flex_row().flex_wrap().gap_2();
+        if let Some(token) = &self.cancel {
+            actions = actions.child(
+                Button::new("install-cancel")
+                    .label(t("common.cancel"))
+                    .danger()
+                    .disabled(token.is_cancelled())
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel_install(cx))),
+            );
+        }
         if show_check {
             actions = actions.child(
                 Button::new("install-check")

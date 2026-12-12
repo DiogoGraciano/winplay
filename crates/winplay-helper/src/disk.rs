@@ -34,7 +34,7 @@ pub(crate) fn partition(
             req.install_id
         ));
     }
-    if !paths::is_loop_path(&req.disk.by_id) {
+    if !(ctx.allow_loop_devices && paths::is_loop_path(&req.disk.by_id)) {
         paths::check_disk_path(&req.disk.by_id)
             .map_err(|e| crate::HelperError::Refused(e.to_string()))?;
     }
@@ -45,7 +45,7 @@ pub(crate) fn partition(
         return refuse(format!("{} não aparece no lsblk", device.display()));
     };
     verify_disk(disk, req)?;
-    verify_layout(disk, &listing, &req.layout)?;
+    verify_layout(ctx, disk, &listing, &req.layout)?;
 
     // A ESP existente é conferida antes de qualquer escrita.
     let existing_esp = match req.existing_esp {
@@ -186,7 +186,12 @@ fn verify_disk(disk: &BlockDevice, req: &PartitionRequest) -> Result<()> {
     Ok(())
 }
 
-fn verify_layout(disk: &BlockDevice, listing: &Listing, layout: &DiskLayout) -> Result<()> {
+fn verify_layout(
+    ctx: &Ctx<'_>,
+    disk: &BlockDevice,
+    listing: &Listing,
+    layout: &DiskLayout,
+) -> Result<()> {
     let lss = disk.logical_sector_size();
     let used: Vec<Extent> = disk
         .partitions()
@@ -250,11 +255,23 @@ fn verify_layout(disk: &BlockDevice, listing: &Listing, layout: &DiskLayout) -> 
         if part.is_type(ESP_TYPE.guid) || part.is_type(MSR_TYPE.guid) {
             return refuse(format!("{} é uma ESP ou MSR", part.path));
         }
-        if part.fstype.is_some() && !r.wipe {
-            return refuse(format!(
-                "{} tem um sistema de arquivos; sem `--wipe` o winplay não formata",
-                part.path
-            ));
+        if !r.wipe {
+            if part.fstype.is_some() {
+                return refuse(format!(
+                    "{} tem um sistema de arquivos; sem `--wipe` o winplay não formata",
+                    part.path
+                ));
+            }
+            // Conferência direta no dispositivo (spec, seções 11 e 12.5): o lsblk lê do udev.
+            let sigs = ctx
+                .exec
+                .run_ok(&Cmd::probe("wipefs", ["-n", "--noheadings", &part.path]))?;
+            if !sigs.trim().is_empty() {
+                return refuse(format!(
+                    "{} tem assinaturas de dados (wipefs -n); sem `--wipe` o winplay não formata",
+                    part.path
+                ));
+            }
         }
     }
     Ok(())
@@ -407,39 +424,61 @@ pub(crate) fn delete_partition(
     if !part.created {
         return refuse(format!("`{}` não foi criada pelo winplay", role.label()));
     }
-    let located = locate(ctx, &reg, role)?;
-    let ours = mount::mountpoint(ctx, id, role);
-    for mp in &located.mountpoints {
-        if Path::new(mp) == ours {
-            umount_path(ctx, &ours)?;
-        } else {
-            return refuse(format!(
-                "{} está montada em {mp}; desmonte antes",
-                located.device
-            ));
+    // Se a partição já não existe (ex.: falha parcial na fase 2), só limpa o registro
+    // depois de confirmar que o disco registrado continua presente e que o PARTUUID não
+    // apareceu em outro disco.
+    let located = match locate(ctx, &reg, role) {
+        Ok(loc) => Some(loc),
+        Err(err) => {
+            let list = listing(ctx)?;
+            let expected = (ctx.resolve)(Path::new(&reg.disk.by_id))
+                .ctx(|| format!("o disco {} sumiu", reg.disk.by_id))?;
+            let Some(disk) = list.find_path(&expected.to_string_lossy()) else {
+                return Err(err);
+            };
+            if disk.model != reg.disk.model || disk.serial != reg.disk.serial {
+                return Err(err);
+            }
+            if list.find_partuuid(&part.partuuid.to_string()).is_some() {
+                return Err(err);
+            }
+            None
         }
+    };
+    if let Some(located) = located {
+        let ours = mount::mountpoint(ctx, id, role);
+        for mp in &located.mountpoints {
+            if Path::new(mp) == ours {
+                umount_path(ctx, &ours)?;
+            } else {
+                return refuse(format!(
+                    "{} está montada em {mp}; desmonte antes",
+                    located.device
+                ));
+            }
+        }
+        if role.has_marker() {
+            mount_device(ctx, &located.device, role, &ours, None, true)?;
+            let checked = mount::check_marker(&ours, id, role, part.partuuid);
+            umount_path(ctx, &ours)?;
+            checked?;
+        }
+        let n = part.number.to_string();
+        ctx.exec.run_ok(&Cmd::mutate(
+            "sgdisk",
+            [format!("--delete={n}"), reg.disk.by_id.clone()],
+        ))?;
+        // Num disco livre o sgdisk já fez o kernel reler a tabela e o partx falha.
+        let _ = ctx.exec.run(&Cmd::mutate(
+            "partx",
+            [
+                "--delete".to_string(),
+                "--nr".into(),
+                n,
+                reg.disk.by_id.clone(),
+            ],
+        ));
     }
-    if role.has_marker() {
-        mount_device(ctx, &located.device, role, &ours, None, true)?;
-        let checked = mount::check_marker(&ours, id, role, part.partuuid);
-        umount_path(ctx, &ours)?;
-        checked?;
-    }
-    let n = part.number.to_string();
-    ctx.exec.run_ok(&Cmd::mutate(
-        "sgdisk",
-        [format!("--delete={n}"), reg.disk.by_id.clone()],
-    ))?;
-    // Num disco livre o sgdisk já fez o kernel reler a tabela e o partx falha.
-    let _ = ctx.exec.run(&Cmd::mutate(
-        "partx",
-        [
-            "--delete".to_string(),
-            "--nr".into(),
-            n,
-            reg.disk.by_id.clone(),
-        ],
-    ));
     reg.partitions.retain(|p| p.role != role);
     if role == Role::Esp {
         reg.esp = None;

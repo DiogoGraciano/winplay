@@ -12,7 +12,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-use crate::exec::{Cmd, ExecError, Executor};
+use crate::exec::{CancelToken, Cmd, ExecError, Executor};
 
 /// Valor de um arquivo VDF (KeyValues da Valve).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,8 +207,20 @@ pub fn sync_game(
     user: &str,
     progress: &dyn Fn(&str),
 ) -> Result<PathBuf, SteamError> {
+    sync_game_cancelable(exec, games_root, appid, user, &CancelToken::new(), progress)
+}
+
+/// Igual a [`sync_game`], mas interrompe o `steamcmd` se `cancel` for acionado.
+pub fn sync_game_cancelable(
+    exec: &dyn Executor,
+    games_root: &Path,
+    appid: u32,
+    user: &str,
+    cancel: &CancelToken,
+    progress: &dyn Fn(&str),
+) -> Result<PathBuf, SteamError> {
     progress(&format!("descobrindo a pasta do jogo {appid}"));
-    let info = exec.run_ok(&app_info_command(appid))?;
+    let info = exec.run_ok_cancelable(&app_info_command(appid), cancel)?;
     let installdir =
         installdir_from_app_info(&info, appid).ok_or(SteamError::NoInstallDir(appid))?;
     let library = library_dir(games_root);
@@ -220,16 +232,20 @@ pub fn sync_game(
     progress(&format!(
         "baixando {installdir} com o steamcmd (pode demorar)"
     ));
-    exec.stream(&download_command(appid, &game_dir, user), &mut |out| {
-        for line in BufReader::new(out).lines() {
-            let line = line?;
-            let line = line.trim();
-            if !line.is_empty() {
-                progress(line);
+    exec.stream_cancelable(
+        &download_command(appid, &game_dir, user),
+        cancel,
+        &mut |out| {
+            for line in BufReader::new(out).lines() {
+                let line = line?;
+                let line = line.trim();
+                if !line.is_empty() {
+                    progress(line);
+                }
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
 
     move_manifest(&game_dir, &steamapps, appid, &installdir)
 }
@@ -257,21 +273,39 @@ pub fn move_manifest(
     Ok(dst)
 }
 
-/// Troca o valor de uma chave de primeiro nível num `.acf`, mantendo o resto.
+/// Troca o valor de uma chave de primeiro nível num `.acf` (`depth == 1`, dentro de `AppState`),
+/// preservando chaves com o mesmo nome em sub-blocos mais profundos e mantendo o restante do texto.
 fn set_value(text: &str, key: &str, value: &str) -> String {
     let needle = format!("\"{key}\"");
+    let mut depth: usize = 0;
     text.lines()
         .map(|line| {
             let trimmed = line.trim_start();
-            if trimmed
-                .to_ascii_lowercase()
-                .starts_with(&needle.to_ascii_lowercase())
+            let replaced = if depth == 1
+                && trimmed
+                    .to_ascii_lowercase()
+                    .starts_with(&needle.to_ascii_lowercase())
             {
                 let indent = &line[..line.len() - trimmed.len()];
                 format!("{indent}\"{key}\"\t\t\"{}\"", value.replace('\\', "\\\\"))
             } else {
                 line.to_string()
+            };
+            let mut in_quotes = false;
+            let mut chars = line.chars().peekable();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' if in_quotes => {
+                        chars.next();
+                    }
+                    '"' => in_quotes = !in_quotes,
+                    '/' if !in_quotes && chars.peek() == Some(&'/') => break,
+                    '{' if !in_quotes => depth = depth.saturating_add(1),
+                    '}' if !in_quotes => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
             }
+            replaced
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -383,12 +417,16 @@ AppID : 578080, change number : 12345/0, last change : Mon Nov 23 2026
         fs::create_dir_all(game.join("steamapps/downloading")).unwrap();
         fs::write(
             game.join("steamapps/appmanifest_578080.acf"),
-            "\"AppState\"\n{\n\t\"appid\"\t\t\"578080\"\n\t\"installdir\"\t\t\"/g/SteamLibrary/steamapps/common/PUBG\"\n}\n",
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"578080\"\n\t\"installdir\"\t\t\"/g/SteamLibrary/steamapps/common/PUBG\"\n\t\"UserConfig\"\n\t{\n\t\t\"installdir\"\t\t\"nao_mudar\"\n\t}\n}\n",
         )
         .unwrap();
         let dst = move_manifest(&game, &steamapps, 578080, "PUBG").unwrap();
         let text = fs::read_to_string(&dst).unwrap();
         assert!(text.contains("\t\"installdir\"\t\t\"PUBG\""), "{text}");
+        assert!(
+            text.contains("\t\t\"installdir\"\t\t\"nao_mudar\""),
+            "sub-bloco não pode ser alterado:\n{text}"
+        );
         assert!(text.contains("\"appid\"\t\t\"578080\""));
         assert!(!game.join("steamapps").exists());
         assert_eq!(downloaded(dir.path()), [578080]);

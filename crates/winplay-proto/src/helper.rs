@@ -145,14 +145,17 @@ impl Request {
     }
 
     /// Só estas o `winplay-helper-session` aceita, sem senha (spec, seção 11).
+    /// `Umount` sem senha fica restrito a `Target`/`Games` para nunca desmontar a ESP do Linux.
     pub fn allowed_without_password(&self) -> bool {
         matches!(
             self,
             Request::Bootnext {
                 target: BootTarget::Windows,
                 ..
-            } | Request::Umount { .. }
-                | Request::WriteSession { .. }
+            } | Request::Umount {
+                role: Role::Target | Role::Games,
+                ..
+            } | Request::WriteSession { .. }
         )
     }
 }
@@ -319,6 +322,34 @@ mod tests {
             !Request::Bootnext {
                 install_id: id,
                 target: BootTarget::Setup
+            }
+            .allowed_without_password()
+        );
+        assert!(
+            Request::Umount {
+                install_id: id,
+                role: Role::Games,
+            }
+            .allowed_without_password()
+        );
+        assert!(
+            Request::Umount {
+                install_id: id,
+                role: Role::Target,
+            }
+            .allowed_without_password()
+        );
+        assert!(
+            !Request::Umount {
+                install_id: id,
+                role: Role::Esp,
+            }
+            .allowed_without_password()
+        );
+        assert!(
+            !Request::Umount {
+                install_id: id,
+                role: Role::Setup,
             }
             .allowed_without_password()
         );

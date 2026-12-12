@@ -9,5 +9,5 @@ pub mod fake;
 
 pub use host::{Host, RealHost};
 pub use winplay_proto::exec::{
-    Cmd, DryRunExecutor, Effect, ExecError, Executor, Output, SystemExecutor,
+    CancelToken, Cmd, DryRunExecutor, Effect, ExecError, Executor, Output, SystemExecutor,
 };

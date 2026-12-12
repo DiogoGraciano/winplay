@@ -59,10 +59,13 @@ function Test-ProcessoAtivo {
     return (@(Get-Process -Name $Nome -ErrorAction SilentlyContinue).Count -gt 0)
 }
 
-# Registra G:\SteamLibrary no libraryfolders.vdf da Steam, com a Steam fechada,
+# Registra <unidade>:\SteamLibrary no libraryfolders.vdf da Steam, com a Steam fechada,
 # para ela achar os jogos baixados pelo Linux (spec, secao 10). (a validar no M4)
 function Register-BibliotecaSteam {
-    $biblioteca = 'G:\SteamLibrary'
+    param([string]$Canal)
+    $raiz = [System.IO.Path]::GetPathRoot($Canal)
+    if (-not $raiz) { $raiz = 'G:\' }
+    $biblioteca = Join-Path $raiz 'SteamLibrary'
     if (-not (Test-Path -LiteralPath $biblioteca)) { return }
     $steamDir = $null
     foreach ($chave in @('HKCU:\Software\Valve\Steam', 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam')) {
@@ -276,9 +279,9 @@ try {
         exit 0
     }
 
-    # --- Biblioteca compartilhada: a Steam precisa conhecer G:\SteamLibrary ---
+    # --- Biblioteca compartilhada: a Steam precisa conhecer <unidade>:\SteamLibrary ---
     if ([bool](Get-Opt $cfg 'tem_games' $false)) {
-        try { Register-BibliotecaSteam }
+        try { Register-BibliotecaSteam -Canal $canal }
         catch { Write-Log ('Falha ao registrar a biblioteca: ' + $_.Exception.Message) }
     }
 

@@ -37,6 +37,8 @@ pub struct Ctx<'a> {
     pub resolve: &'a dyn Fn(&Path) -> io::Result<PathBuf>,
     /// Pausa entre tentativas (o udev cria os links depois do `partx`).
     pub sleep: &'a dyn Fn(u64),
+    /// Só `true` nos testes de integração com discos de loop; em produção, apenas `/dev/disk/by-id/`.
+    pub allow_loop_devices: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -223,6 +225,7 @@ pub fn run_main(flavor: Flavor) -> std::process::ExitCode {
         caller_gid: gid,
         resolve: &resolve,
         sleep: &sleep,
+        allow_loop_devices: false,
     };
     respond(handle(&ctx, flavor, op, &request))
 }

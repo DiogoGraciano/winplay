@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::iso::{ImageKind, extract_command};
-use crate::exec::{Cmd, ExecError, Executor};
+use crate::exec::{CancelToken, Cmd, ExecError, Executor};
 
 /// Tamanho de cada pedaço do `install.swm`, abaixo do limite de 4 GiB do FAT32.
 pub const SPLIT_MB: u32 = 3800;
@@ -102,24 +102,44 @@ pub fn prepare(
     input: &PrepareInput<'_>,
     progress: &dyn Fn(&str),
 ) -> Result<BTreeMap<String, String>, PrepareError> {
-    let result = run(exec, input, progress);
+    prepare_cancelable(exec, input, &CancelToken::new(), progress)
+}
+
+/// Igual a [`prepare`], mas interrompe comandos longos e limpa o cache se `cancel` for acionado.
+pub fn prepare_cancelable(
+    exec: &dyn Executor,
+    input: &PrepareInput<'_>,
+    cancel: &CancelToken,
+    progress: &dyn Fn(&str),
+) -> Result<BTreeMap<String, String>, PrepareError> {
+    let result = run(exec, input, cancel, progress);
     // O trabalho tem a imagem (GBs) e o payload com a senha: some de qualquer jeito.
     let _ = fs::remove_dir_all(input.work_dir);
     result
 }
 
+fn check_cancel(cancel: &CancelToken) -> Result<(), PrepareError> {
+    if cancel.is_cancelled() {
+        Err(PrepareError::Exec(ExecError::Cancelled))
+    } else {
+        Ok(())
+    }
+}
+
 fn run(
     exec: &dyn Executor,
     input: &PrepareInput<'_>,
+    cancel: &CancelToken,
     progress: &dyn Fn(&str),
 ) -> Result<BTreeMap<String, String>, PrepareError> {
+    check_cancel(cancel)?;
     let [extract, export, split, update, mark_boot] = <[Cmd; 5]>::try_from(commands(input))
         .map_err(|_| PrepareError::Missing("lista de comandos".into()))?;
     let extracted = input.work_dir.join("iso");
     fs::create_dir_all(&extracted).map_err(io_ctx(format!("criando {}", extracted.display())))?;
 
     progress("extraindo os arquivos de boot e a imagem da ISO");
-    exec.run_ok(&extract)?;
+    exec.run_ok_cancelable(&extract, cancel)?;
     for needed in ["efi", "boot", "sources/boot.wim", input.install_path] {
         if !extracted.join(needed).exists() {
             return Err(PrepareError::Missing(needed.into()));
@@ -128,7 +148,7 @@ fn run(
 
     progress("copiando os arquivos de boot para a WPSETUP");
     for dir in ["efi", "boot"] {
-        copy_tree(&extracted.join(dir), &input.setup_root.join(dir))?;
+        copy_tree(&extracted.join(dir), &input.setup_root.join(dir), cancel)?;
     }
     let sources = input.setup_root.join("sources");
     fs::create_dir_all(&sources).map_err(io_ctx(format!("criando {}", sources.display())))?;
@@ -136,24 +156,27 @@ fn run(
         .map_err(io_ctx("criando winplay/logs na WPSETUP"))?;
 
     progress(&format!("exportando a edição (índice {})", input.index));
-    exec.run_ok(&export)?;
+    exec.run_ok_cancelable(&export, cancel)?;
     progress("dividindo a imagem em pedaços de 3800 MB");
-    exec.run_ok(&split)?;
+    exec.run_ok_cancelable(&split, cancel)?;
 
+    check_cancel(cancel)?;
     progress("gravando o payload no boot.wim (WinPE)");
     let boot_wim = sources.join("boot.wim");
     fs::copy(extracted.join("sources/boot.wim"), &boot_wim)
         .map_err(io_ctx(format!("copiando para {}", boot_wim.display())))?;
-    exec.run_ok(&update)?;
-    exec.run_ok(&mark_boot)?;
+    exec.run_ok_cancelable(&update, cancel)?;
+    exec.run_ok_cancelable(&mark_boot, cancel)?;
 
     progress("calculando os checksums");
-    checksums(input.setup_root)
+    checksums_cancelable(input.setup_root, cancel)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<(), PrepareError> {
+fn copy_tree(from: &Path, to: &Path, cancel: &CancelToken) -> Result<(), PrepareError> {
+    check_cancel(cancel)?;
     fs::create_dir_all(to).map_err(io_ctx(format!("criando {}", to.display())))?;
     for entry in fs::read_dir(from).map_err(io_ctx(format!("lendo {}", from.display())))? {
+        check_cancel(cancel)?;
         let entry = entry.map_err(io_ctx(format!("lendo {}", from.display())))?;
         let src = entry.path();
         let dst = to.join(entry.file_name());
@@ -161,7 +184,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), PrepareError> {
             .file_type()
             .map_err(io_ctx(format!("lendo {}", src.display())))?;
         if kind.is_dir() {
-            copy_tree(&src, &dst)?;
+            copy_tree(&src, &dst, cancel)?;
         } else if kind.is_file() {
             fs::copy(&src, &dst).map_err(io_ctx(format!("copiando {}", src.display())))?;
         }
@@ -171,6 +194,13 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), PrepareError> {
 
 /// SHA-256 dos arquivos que o WinPE usa: boot.wim, os pedaços da imagem e o loader.
 pub fn checksums(setup_root: &Path) -> Result<BTreeMap<String, String>, PrepareError> {
+    checksums_cancelable(setup_root, &CancelToken::new())
+}
+
+fn checksums_cancelable(
+    setup_root: &Path,
+    cancel: &CancelToken,
+) -> Result<BTreeMap<String, String>, PrepareError> {
     let mut files = vec![
         PathBuf::from("sources/boot.wim"),
         PathBuf::from("efi/boot/bootx64.efi"),
@@ -190,20 +220,29 @@ pub fn checksums(setup_root: &Path) -> Result<BTreeMap<String, String>, PrepareE
     files.extend(swm);
     let mut out = BTreeMap::new();
     for rel in files {
+        check_cancel(cancel)?;
         let path = setup_root.join(&rel);
         if !path.exists() {
             return Err(PrepareError::Missing(rel.display().to_string()));
         }
-        out.insert(rel.display().to_string(), sha256_file(&path)?);
+        out.insert(
+            rel.display().to_string(),
+            sha256_file_cancelable(&path, cancel)?,
+        );
     }
     Ok(out)
 }
 
 pub fn sha256_file(path: &Path) -> Result<String, PrepareError> {
+    sha256_file_cancelable(path, &CancelToken::new())
+}
+
+fn sha256_file_cancelable(path: &Path, cancel: &CancelToken) -> Result<String, PrepareError> {
     let mut file = fs::File::open(path).map_err(io_ctx(format!("abrindo {}", path.display())))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
+        check_cancel(cancel)?;
         let n = file
             .read(&mut buf)
             .map_err(io_ctx(format!("lendo {}", path.display())))?;

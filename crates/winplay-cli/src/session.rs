@@ -7,10 +7,11 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use winplay_core::Env;
 use winplay_core::config::Config;
-use winplay_core::exec::{Cmd, Executor, RealHost, SystemExecutor};
+use winplay_core::doctor::{self, FixEvent};
+use winplay_core::exec::{CancelToken, RealHost, SystemExecutor};
 use winplay_core::helper::Helper;
 use winplay_core::install::{Installer, default_cache_dir};
-use winplay_core::session::{self, Return};
+use winplay_core::session;
 use winplay_core::state::{Fase, StateStore};
 
 use crate::prompt;
@@ -58,11 +59,7 @@ pub fn play(config_path: &Path, game: Option<&str>, now: bool) -> Result<ExitCod
     for w in &prepared.warnings {
         println!("Aviso: {w}; reiniciando em vez de hibernar.");
     }
-    let action = match prepared.mode {
-        Return::Reboot => "reboot",
-        Return::Hibernate => "hibernate",
-    };
-    SystemExecutor.run_ok(&Cmd::mutate("systemctl", [action]))?;
+    session::execute_return(&SystemExecutor, prepared.mode)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -114,18 +111,10 @@ pub fn uninstall() -> Result<ExitCode> {
         store: &store,
         cache_dir: default_cache_dir(),
         progress: &progress,
+        cancel: CancelToken::new(),
     };
     installer.uninstall(&state)?;
-    for entry in std::fs::read_dir(session::applications_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("winplay-") && name.ends_with(".desktop") {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
+    session::remove_shortcuts(&session::applications_dir());
     println!("Instalação removida.");
     Ok(ExitCode::SUCCESS)
 }
@@ -133,23 +122,25 @@ pub fn uninstall() -> Result<ExitCode> {
 /// `doctor --fix`: regra polkit do helper de sessão e ordem de boot.
 pub fn doctor_fix() -> Result<()> {
     let helper = Helper::new(&SystemExecutor);
-    let user = std::env::var("USER").unwrap_or_default();
-    println!("- instalando a regra polkit para `{user}` (play sem senha)");
-    helper.install_polkit_rule(&user)?;
     let store = StateStore::new(StateStore::default_dir());
-    if let Some(state) = store.load()?
-        && state.boot_order_salva.is_some()
-    {
-        println!("- devolvendo a ordem de boot salva (Linux em primeiro)");
-        let order = helper.bootorder(state.install_id)?;
-        println!(
-            "  BootOrder: {}",
-            order
-                .iter()
-                .map(|n| format!("{n:04X}"))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-    }
+    let user = std::env::var("USER").unwrap_or_default();
+    doctor::fix(&helper, &store, &user, &|event| match event {
+        FixEvent::InstallingPolkitRule { user } => {
+            println!("- instalando a regra polkit para `{user}` (play sem senha)");
+        }
+        FixEvent::RestoringBootOrder => {
+            println!("- devolvendo a ordem de boot salva (Linux em primeiro)");
+        }
+        FixEvent::BootOrderRestored { order } => {
+            println!(
+                "  BootOrder: {}",
+                order
+                    .iter()
+                    .map(|n| format!("{n:04X}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+        }
+    })?;
     Ok(())
 }

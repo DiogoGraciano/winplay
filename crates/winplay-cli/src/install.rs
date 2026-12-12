@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use winplay_core::Env;
 use winplay_core::config::{Config, Senha};
-use winplay_core::exec::{DryRunExecutor, Executor, RealHost, SystemExecutor};
+use winplay_core::exec::{CancelToken, DryRunExecutor, Executor, RealHost, SystemExecutor};
 use winplay_core::helper::Helper;
 use winplay_core::install::{Installer, Progress, default_cache_dir};
 use winplay_core::plan::{self, Confirmation, PlanOptions, RandomIds};
@@ -75,6 +75,7 @@ pub fn install(config_path: &Path, args: &InstallArgs) -> Result<ExitCode> {
         store: &store,
         cache_dir: default_cache_dir(),
         progress: &progress,
+        cancel: CancelToken::new(),
     };
 
     let Some(mut state) = store.load()? else {
@@ -349,6 +350,7 @@ pub fn status(read_windows: bool) -> Result<ExitCode> {
         store: &store,
         cache_dir: default_cache_dir(),
         progress: &progress,
+        cancel: CancelToken::new(),
     };
     match installer.windows_status(&state)? {
         None => println!("O Windows ainda não gravou status."),

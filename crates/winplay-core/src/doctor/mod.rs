@@ -420,3 +420,54 @@ pub fn passwordless_play(env: Env<'_>) -> Check {
 pub fn has_errors(checks: &[Check]) -> bool {
     checks.iter().any(|c| c.status == Status::Erro)
 }
+
+/// Roda todas as checagens do sistema, incluindo as de pós-instalação quando finalizada.
+pub fn run_all(env: Env<'_>, store: &crate::state::StateStore) -> Vec<Check> {
+    let mut checks = run(env);
+    let installed_ok = store
+        .load()
+        .ok()
+        .flatten()
+        .is_some_and(|s| s.fase == crate::state::Fase::Finalizado);
+    if installed_ok {
+        checks.extend(installed(env));
+    }
+    checks
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum FixError {
+    #[error(transparent)]
+    Helper(#[from] crate::helper::HelperError),
+    #[error(transparent)]
+    State(#[from] crate::state::StateError),
+}
+
+/// Etapas emitidas por [`fix`] para CLI e GUI exibirem progresso no próprio formato/idioma.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FixEvent {
+    InstallingPolkitRule { user: String },
+    RestoringBootOrder,
+    BootOrderRestored { order: Vec<u16> },
+}
+
+/// `doctor --fix`: instala a regra polkit do `play` sem senha e restaura a `BootOrder` salva.
+pub fn fix(
+    helper: &crate::helper::Helper<'_>,
+    store: &crate::state::StateStore,
+    user: &str,
+    on_event: &dyn Fn(FixEvent),
+) -> Result<(), FixError> {
+    on_event(FixEvent::InstallingPolkitRule {
+        user: user.to_string(),
+    });
+    helper.install_polkit_rule(user)?;
+    if let Some(state) = store.load()?
+        && state.boot_order_salva.is_some()
+    {
+        on_event(FixEvent::RestoringBootOrder);
+        let order = helper.bootorder(state.install_id)?;
+        on_event(FixEvent::BootOrderRestored { order });
+    }
+    Ok(())
+}

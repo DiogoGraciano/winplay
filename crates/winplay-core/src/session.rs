@@ -9,17 +9,22 @@ use winplay_proto::helper::{BootTarget, SessionFile};
 use crate::Env;
 use crate::config::{Config, Jogo, Retorno};
 use crate::disk::lsblk::{self, Listing};
+use crate::exec::{Cmd, Executor};
 use crate::helper::{Helper, HelperError};
-use crate::state::{Fase, State, now_rfc3339};
+use crate::state::{Fase, State, StateError, StateStore, now_rfc3339};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
+    #[error("nenhuma instalação; rode `winplay install` primeiro")]
+    NoInstall,
     #[error("o Windows ainda não foi instalado (fase atual: {0}); rode `winplay install`")]
     NotInstalled(&'static str),
     #[error("o jogo `{0}` não está em `jogos` no winplay.yaml")]
     UnknownGame(String),
     #[error(transparent)]
     Helper(#[from] HelperError),
+    #[error(transparent)]
+    State(#[from] StateError),
     #[error("{0}")]
     Other(String),
 }
@@ -103,6 +108,37 @@ pub fn prepare(
         warnings,
         entry,
     })
+}
+
+/// Passo 5 da seção 9: aciona `systemctl reboot` ou `systemctl hibernate`.
+pub fn execute_return(exec: &dyn Executor, mode: Return) -> Result<(), SessionError> {
+    let action = match mode {
+        Return::Reboot => "reboot",
+        Return::Hibernate => "hibernate",
+    };
+    exec.run_ok(&Cmd::mutate("systemctl", [action]))
+        .map(drop)
+        .map_err(|e| SessionError::Other(e.to_string()))
+}
+
+/// Fluxo completo de `play`/`windows` (lock, validação, preparação e reinício/hibernação).
+pub fn launch(
+    env: Env<'_>,
+    helper: &Helper<'_>,
+    store: &StateStore,
+    config: &Config,
+    game: Option<&str>,
+    lock_label: &str,
+) -> Result<Prepared, SessionError> {
+    let _lock = store.lock(lock_label)?;
+    let state = store.load()?.ok_or(SessionError::NoInstall)?;
+    let jogo = game.map(|g| find_game(config, g)).transpose()?;
+    if state.fase != Fase::Finalizado {
+        return Err(SessionError::NotInstalled(state.fase.as_str()));
+    }
+    let prepared = prepare(env, helper, &state, config, jogo)?;
+    execute_return(env.exec, prepared.mode)?;
+    Ok(prepared)
 }
 
 fn listing(env: Env<'_>) -> Result<Listing, SessionError> {
@@ -213,6 +249,16 @@ pub fn write_shortcuts(config: &Config, dir: &Path) -> std::io::Result<Vec<PathB
         }
     }
     Ok(written)
+}
+
+/// Remove todos os atalhos `.desktop` criados pelo winplay (usado no `uninstall`).
+pub fn remove_shortcuts(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("winplay-") && name.ends_with(".desktop") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]

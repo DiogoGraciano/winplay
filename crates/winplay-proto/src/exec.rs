@@ -6,9 +6,31 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use serde::Serialize;
+
+/// Sinal de cancelamento cooperativo compartilhado entre quem chama e o [`Executor`].
+#[derive(Debug, Clone, Default)]
+pub struct CancelToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancelToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
 
 /// Se o comando altera o sistema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -143,6 +165,8 @@ pub enum ExecError {
     Unscripted(String),
     #[error("falha ao ler a saída de `{cmd}`: {source}")]
     Stream { cmd: String, source: io::Error },
+    #[error("operação cancelada pelo usuário")]
+    Cancelled,
 }
 
 impl ExecError {
@@ -162,6 +186,21 @@ pub trait Executor: Send + Sync {
         Ok(out.text())
     }
 
+    /// Roda o comando e devolve `Err(ExecError::Cancelled)` se `cancel` for acionado.
+    fn run_cancelable(&self, cmd: &Cmd, cancel: &CancelToken) -> Result<Output, ExecError> {
+        if cancel.is_cancelled() {
+            return Err(ExecError::Cancelled);
+        }
+        self.run(cmd)
+    }
+
+    /// Roda e devolve o stdout, respeitando `cancel` e tratando código diferente de zero como erro.
+    fn run_ok_cancelable(&self, cmd: &Cmd, cancel: &CancelToken) -> Result<String, ExecError> {
+        let out = self.run_cancelable(cmd, cancel)?;
+        check(cmd, &out)?;
+        Ok(out.text())
+    }
+
     /// Entrega o stdout a `consume` enquanto o comando roda, sem guardar tudo na
     /// memória. Se `consume` termina antes do fim da saída, o comando é encerrado
     /// e isso conta como sucesso.
@@ -176,6 +215,19 @@ pub trait Executor: Send + Sync {
             cmd: cmd.to_string(),
             source,
         })
+    }
+
+    /// Igual a [`Self::stream`], mas interrompe o processo se `cancel` for acionado.
+    fn stream_cancelable(
+        &self,
+        cmd: &Cmd,
+        cancel: &CancelToken,
+        consume: &mut dyn FnMut(&mut dyn Read) -> io::Result<()>,
+    ) -> Result<(), ExecError> {
+        if cancel.is_cancelled() {
+            return Err(ExecError::Cancelled);
+        }
+        self.stream(cmd, consume)
     }
 }
 
@@ -204,6 +256,46 @@ fn spawn_error(cmd: &Cmd) -> impl FnOnce(io::Error) -> ExecError + '_ {
     }
 }
 
+struct ChannelReader {
+    rx: mpsc::Receiver<io::Result<Vec<u8>>>,
+    buf: Vec<u8>,
+    pos: usize,
+    cancel: CancelToken,
+}
+
+impl Read for ChannelReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.pos < self.buf.len() {
+            let n = (self.buf.len() - self.pos).min(out.len());
+            out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+            self.pos += n;
+            return Ok(n);
+        }
+        loop {
+            if self.cancel.is_cancelled() {
+                // Não usar ErrorKind::Interrupted: `read_to_end` e `BufRead::lines`
+                // tentam de novo automaticamente quando recebem EINTR.
+                return Err(io::Error::other("cancelled"));
+            }
+            match self.rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(Ok(chunk)) => {
+                    if chunk.is_empty() {
+                        return Ok(0);
+                    }
+                    let n = chunk.len().min(out.len());
+                    out[..n].copy_from_slice(&chunk[..n]);
+                    self.buf = chunk;
+                    self.pos = n;
+                    return Ok(n);
+                }
+                Ok(Err(e)) => return Err(e),
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
+            }
+        }
+    }
+}
+
 /// Roda os comandos de verdade, sempre com `LC_ALL=C` para a saída não vir traduzida.
 pub struct SystemExecutor;
 
@@ -229,6 +321,65 @@ impl Executor for SystemExecutor {
         })
     }
 
+    fn run_cancelable(&self, cmd: &Cmd, cancel: &CancelToken) -> Result<Output, ExecError> {
+        if cancel.is_cancelled() {
+            return Err(ExecError::Cancelled);
+        }
+        let mut c = command(cmd);
+        c.stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.stdin(if cmd.stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
+        let mut child = c.spawn().map_err(spawn_error(cmd))?;
+        if let (Some(input), Some(mut pipe)) = (&cmd.stdin, child.stdin.take()) {
+            let _ = pipe.write_all(input.as_bytes());
+        }
+        let stdout_handle = child.stdout.take().map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let _ = pipe.read_to_end(&mut buf);
+                buf
+            })
+        });
+        let stderr_handle = child.stderr.take().map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let _ = pipe.read_to_end(&mut buf);
+                buf
+            })
+        });
+        let status = loop {
+            if cancel.is_cancelled() {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(h) = stdout_handle {
+                    let _ = h.join();
+                }
+                if let Some(h) = stderr_handle {
+                    let _ = h.join();
+                }
+                return Err(ExecError::Cancelled);
+            }
+            match child.try_wait().map_err(spawn_error(cmd))? {
+                Some(status) => break status,
+                None => std::thread::sleep(Duration::from_millis(50)),
+            }
+        };
+        let stdout = stdout_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        let stderr_bytes = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        Ok(Output {
+            status: status.code().unwrap_or(-1),
+            stdout,
+            stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+        })
+    }
+
     fn stream(
         &self,
         cmd: &Cmd,
@@ -250,6 +401,75 @@ impl Executor for SystemExecutor {
             let _ = child.kill();
         }
         let out = child.wait_with_output().map_err(spawn_error(cmd))?;
+        match result {
+            Ok(()) => Ok(()),
+            Err(source) if out.status.success() || out.status.code().is_none() => {
+                Err(ExecError::Stream {
+                    cmd: cmd.to_string(),
+                    source,
+                })
+            }
+            Err(_) => Err(ExecError::Failed {
+                cmd: cmd.to_string(),
+                status: out.status.code().unwrap_or(-1),
+                stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            }),
+        }
+    }
+
+    fn stream_cancelable(
+        &self,
+        cmd: &Cmd,
+        cancel: &CancelToken,
+        consume: &mut dyn FnMut(&mut dyn Read) -> io::Result<()>,
+    ) -> Result<(), ExecError> {
+        if cancel.is_cancelled() {
+            return Err(ExecError::Cancelled);
+        }
+        let mut c = command(cmd);
+        c.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c.spawn().map_err(spawn_error(cmd))?;
+        let mut stdout = child.stdout.take().ok_or_else(|| ExecError::Stream {
+            cmd: cmd.to_string(),
+            source: io::Error::other("sem stdout"),
+        })?;
+        let (tx, rx) = mpsc::sync_channel::<io::Result<Vec<u8>>>(16);
+        let reader_thread = std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match stdout.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send(Ok(buf[..n].to_vec())).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        break;
+                    }
+                }
+            }
+        });
+        let mut reader = ChannelReader {
+            rx,
+            buf: Vec::new(),
+            pos: 0,
+            cancel: cancel.clone(),
+        };
+        let result = consume(&mut reader);
+        drop(reader);
+        let cancelled = cancel.is_cancelled();
+        if result.is_ok() || cancelled {
+            let _ = child.kill();
+        }
+        let out = child.wait_with_output().map_err(spawn_error(cmd))?;
+        let _ = reader_thread.join();
+        if cancelled {
+            return Err(ExecError::Cancelled);
+        }
         match result {
             Ok(()) => Ok(()),
             Err(source) if out.status.success() || out.status.code().is_none() => {
@@ -307,9 +527,44 @@ impl<E: Executor> Executor for DryRunExecutor<E> {
         }
     }
 
+    fn stream_cancelable(
+        &self,
+        cmd: &Cmd,
+        cancel: &CancelToken,
+        consume: &mut dyn FnMut(&mut dyn Read) -> io::Result<()>,
+    ) -> Result<(), ExecError> {
+        if cancel.is_cancelled() {
+            return Err(ExecError::Cancelled);
+        }
+        match cmd.effect {
+            Effect::Probe => self.inner.stream_cancelable(cmd, cancel, consume),
+            Effect::Mutate => {
+                if let Ok(mut log) = self.recorded.lock() {
+                    log.push(cmd.clone());
+                }
+                Ok(())
+            }
+        }
+    }
+
     fn run(&self, cmd: &Cmd) -> Result<Output, ExecError> {
         match cmd.effect {
             Effect::Probe => self.inner.run(cmd),
+            Effect::Mutate => {
+                if let Ok(mut log) = self.recorded.lock() {
+                    log.push(cmd.clone());
+                }
+                Ok(Output::default())
+            }
+        }
+    }
+
+    fn run_cancelable(&self, cmd: &Cmd, cancel: &CancelToken) -> Result<Output, ExecError> {
+        if cancel.is_cancelled() {
+            return Err(ExecError::Cancelled);
+        }
+        match cmd.effect {
+            Effect::Probe => self.inner.run_cancelable(cmd, cancel),
             Effect::Mutate => {
                 if let Ok(mut log) = self.recorded.lock() {
                     log.push(cmd.clone());
@@ -386,5 +641,37 @@ mod tests {
         let recorded = dry.recorded();
         assert_eq!(recorded.len(), 1);
         assert_eq!(recorded[0].program, "sgdisk");
+    }
+
+    #[test]
+    fn cancel_token_kills_running_command() {
+        let cancel = CancelToken::new();
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            trigger.cancel();
+        });
+        let err = SystemExecutor
+            .run_cancelable(&Cmd::probe("sleep", ["10"]), &cancel)
+            .unwrap_err();
+        assert!(matches!(err, ExecError::Cancelled), "{err:?}");
+    }
+
+    #[test]
+    fn cancel_token_kills_streaming_command() {
+        let cancel = CancelToken::new();
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            trigger.cancel();
+        });
+        let err = SystemExecutor
+            .stream_cancelable(&Cmd::probe("sleep", ["10"]), &cancel, &mut |r| {
+                let mut buf = Vec::new();
+                r.read_to_end(&mut buf)?;
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(matches!(err, ExecError::Cancelled), "{err:?}");
     }
 }

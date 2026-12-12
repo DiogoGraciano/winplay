@@ -89,6 +89,10 @@ const PT_BR: &[(&str, &str)] = &[
         "install.busy.start",
         "Instalando as fases 2 a 4 (o agente polkit pede a senha de administrador)...",
     ),
+    (
+        "install.cancelling",
+        "Cancelando a instalação e limpando arquivos temporários...",
+    ),
     ("install.busy.check", "Verificando a instalação..."),
     ("install.busy.reschedule", "Reagendando o boot..."),
     ("install.busy.reboot", "Reiniciando..."),

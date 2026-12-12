@@ -4,9 +4,8 @@ use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, pre
 use gpui_component::StyledExt as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
-use winplay_core::doctor::{self, Check, Status};
+use winplay_core::doctor::{self, Check, FixEvent, Status};
 use winplay_core::helper::Helper;
-use winplay_core::state::Fase;
 
 use crate::env::{EXEC, env, store};
 use crate::i18n::{t, tf};
@@ -15,43 +14,31 @@ use crate::ui;
 
 /// O mesmo que o CLI faz no `doctor` (com as checagens da instalação, se finalizada).
 pub fn run_checks() -> Vec<Check> {
-    let e = env();
-    let mut checks = doctor::run(e);
-    let installed = store()
-        .load()
-        .ok()
-        .flatten()
-        .is_some_and(|s| s.fase == Fase::Finalizado);
-    if installed {
-        checks.extend(doctor::installed(e));
-    }
-    checks
+    doctor::run_all(env(), &store())
 }
 
 /// `doctor --fix`: regra polkit do `play` e ordem de boot (mesmo código do CLI).
 pub fn apply_fix(progress: &dyn Fn(&str)) -> Result<(), String> {
     let helper = Helper::new(&EXEC);
-    let user = std::env::var("USER").unwrap_or_default();
-    progress(&tf("doctor.fix.polkit", &[("user", &user)]));
-    helper
-        .install_polkit_rule(&user)
-        .map_err(|e| e.to_string())?;
     let st = store();
-    if let Some(state) = st.load().map_err(|e| e.to_string())?
-        && state.boot_order_salva.is_some()
-    {
-        progress(t("doctor.fix.bootorder"));
-        let order = helper
-            .bootorder(state.install_id)
-            .map_err(|e| e.to_string())?;
-        let order = order
-            .iter()
-            .map(|n| format!("{n:04X}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        progress(&tf("doctor.fix.order", &[("order", &order)]));
-    }
-    Ok(())
+    let user = std::env::var("USER").unwrap_or_default();
+    doctor::fix(&helper, &st, &user, &|event| match event {
+        FixEvent::InstallingPolkitRule { user } => {
+            progress(&tf("doctor.fix.polkit", &[("user", &user)]));
+        }
+        FixEvent::RestoringBootOrder => {
+            progress(t("doctor.fix.bootorder"));
+        }
+        FixEvent::BootOrderRestored { order } => {
+            let order = order
+                .iter()
+                .map(|n| format!("{n:04X}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            progress(&tf("doctor.fix.order", &[("order", &order)]));
+        }
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Checagens que o `--fix` resolve.
