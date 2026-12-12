@@ -3,8 +3,11 @@
 use std::path::PathBuf;
 
 use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*, px};
+use gpui_component::Icon;
+use gpui_component::StyledExt as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
+use gpui_kit_assets::IconName;
 use winplay_core::config::Config;
 use winplay_core::exec::{CancelToken, Cmd, Executor};
 use winplay_core::helper::Helper;
@@ -336,6 +339,7 @@ impl Render for InstallView {
         let current = self.state.as_ref().map_or(0, |s| s.fase.number());
         let installing =
             self.busy == Some("install.busy.start") || self.busy == Some("install.cancelling");
+        let progress_pct = (current as f32) / (PHASES.len() as f32);
         let phases: Vec<_> = PHASES
             .iter()
             .map(|(n, key)| {
@@ -349,9 +353,35 @@ impl Render for InstallView {
                 div()
                     .flex()
                     .flex_row()
-                    .gap_2()
-                    .child(div().w_24().child(ui::colored(color, mark)))
-                    .child(div().child(format!("{n}. {}", t(key))))
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .py_1()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .h(px(24.))
+                                    .rounded_full()
+                                    .bg(color.opacity(0.16))
+                                    .border_1()
+                                    .border_color(color.opacity(0.45))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(color)
+                                    .child(n.to_string()),
+                            )
+                            .child(div().text_sm().child(t(key))),
+                    )
+                    .child(ui::badge(color, mark))
             })
             .collect();
 
@@ -359,13 +389,17 @@ impl Render for InstallView {
             (_, Some(e)) => ui::colored(cx.theme().danger, e.clone()),
             (None, None) => ui::muted(cx, t("install.none")),
             (Some(s), None) => {
-                let mut c = div().flex().flex_col().child(div().child(tf(
-                    "install.current",
-                    &[
-                        ("n", &s.fase.number().to_string()),
-                        ("name", s.fase.as_str()),
-                    ],
-                )));
+                let mut c = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().child(tf(
+                        "install.current",
+                        &[
+                            ("n", &s.fase.number().to_string()),
+                            ("name", s.fase.as_str()),
+                        ],
+                    )));
                 if let Some(e) = &s.erro {
                     c = c.child(ui::colored(cx.theme().danger, e.clone()));
                 }
@@ -393,6 +427,7 @@ impl Render for InstallView {
         if show_check {
             actions = actions.child(
                 Button::new("install-check")
+                    .icon(Icon::new(IconName::RefreshCw))
                     .label(t("install.check"))
                     .primary()
                     .disabled(!idle)
@@ -413,6 +448,7 @@ impl Render for InstallView {
                 actions
                     .child(
                         Button::new("install-reboot-yes")
+                            .icon(Icon::new(IconName::Power))
                             .label(t("install.reboot.confirm"))
                             .danger()
                             .disabled(!idle)
@@ -430,6 +466,7 @@ impl Render for InstallView {
             } else {
                 actions.child(
                     Button::new("install-reboot")
+                        .icon(Icon::new(IconName::Power))
                         .label(t("install.reboot"))
                         .outline()
                         .disabled(!idle)
@@ -450,10 +487,33 @@ impl Render for InstallView {
         let mut col = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(ui::page_title(t("install.title")))
-            .child(state_block)
-            .child(ui::card(cx).children(phases));
+            .gap_4()
+            .child(ui::page_header(
+                cx,
+                t("install.title"),
+                t("install.subtitle"),
+            ))
+            .child(
+                ui::card(cx)
+                    .gap_3()
+                    .child(state_block)
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(6.))
+                            .rounded_full()
+                            .bg(cx.theme().muted)
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(gpui::relative(progress_pct))
+                                    .rounded_full()
+                                    .bg(cx.theme().primary),
+                            ),
+                    )
+                    .children(phases),
+            );
         if self.config_changed {
             col = col.child(ui::colored(cx.theme().warning, t("install.config_changed")));
         }

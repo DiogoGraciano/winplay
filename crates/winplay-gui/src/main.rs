@@ -10,9 +10,11 @@ mod games_view;
 mod home_view;
 mod i18n;
 mod install_view;
+mod picker;
 mod tasks;
 #[cfg(test)]
 mod test_plans;
+mod theme;
 mod ui;
 mod wizard;
 
@@ -91,16 +93,17 @@ fn main() -> ExitCode {
 
 fn run(start: Screen) {
     gpui_platform::application()
-        .with_assets(gpui_kit_assets::Assets)
+        .with_assets(theme::WinplayAssets)
         .run(move |cx| {
             gpui_component::init(cx);
+            theme::init(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
                 }
             })
             .detach();
-            let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
+            let bounds = Bounds::centered(None, size(px(1160.), px(780.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {

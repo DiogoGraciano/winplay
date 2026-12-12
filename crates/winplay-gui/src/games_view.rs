@@ -6,10 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div};
-use gpui_component::StyledExt as _;
+use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px};
+use gpui_component::Icon;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
+use gpui_kit_assets::IconName;
 use winplay_core::config::Config;
 use winplay_core::helper::Helper;
 use winplay_core::session::{self, SessionError};
@@ -265,16 +266,28 @@ impl Render for GamesView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let installed = self.installed();
         let idle = self.countdown.is_none() && !self.launching;
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(ui::page_title(t("games.title")));
+        let mut col = div().flex().flex_col().gap_4().child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(ui::page_header(cx, t("games.title"), t("games.subtitle")))
+                .child(
+                    Button::new("games-windows")
+                        .icon(Icon::new(IconName::Power))
+                        .label(t("games.windows_only"))
+                        .outline()
+                        .disabled(!installed || !idle)
+                        .on_click(cx.listener(|this, _, _, cx| this.begin_countdown(None, cx))),
+                ),
+        );
 
         if let Some(e) = &self.state_error {
             col = col.child(ui::colored(cx.theme().danger, e.clone()));
         } else if !installed {
-            col = col.child(ui::muted(cx, t("games.not_installed")));
+            col = col.child(ui::card(cx).child(ui::muted(cx, t("games.not_installed"))));
         }
         if let Some(c) = &self.countdown {
             let what = c
@@ -311,65 +324,99 @@ impl Render for GamesView {
             } else {
                 cx.theme().danger
             };
-            col = col.child(ui::colored(color, text.clone()));
+            col = col.child(
+                ui::card(cx)
+                    .border_color(color)
+                    .child(ui::colored(color, text.clone())),
+            );
         }
-        col = col.child(
-            div().child(
-                Button::new("games-windows")
-                    .label(t("games.windows_only"))
-                    .outline()
-                    .disabled(!installed || !idle)
-                    .on_click(cx.listener(|this, _, _, cx| this.begin_countdown(None, cx))),
-            ),
-        );
 
         match &self.config {
             None => col = col.child(ui::muted(cx, t("home.loading"))),
             Some(Err(e)) => col = col.child(ui::colored(cx.theme().danger, e.clone())),
             Some(Ok(config)) if config.jogos.is_empty() => {
-                col = col.child(ui::muted(cx, t("games.none")));
+                col = col.child(ui::card(cx).child(ui::muted(cx, t("games.none"))));
             }
             Some(Ok(config)) => {
                 for (i, jogo) in config.jogos.iter().enumerate() {
                     let name = jogo.nome.clone();
                     let name_sync = jogo.nome.clone();
                     let appid = jogo.steam_id;
-                    let mut card = ui::card(cx)
-                        .child(div().font_bold().child(jogo.nome.clone()))
-                        .child(ui::muted(
-                            cx,
-                            tf(
-                                "games.info",
-                                &[
-                                    ("id", &jogo.steam_id.to_string()),
-                                    ("process", &jogo.processo),
-                                ],
+                    let mut card = ui::card(cx).child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .w(px(40.))
+                                            .h(px(40.))
+                                            .rounded_lg()
+                                            .bg(cx.theme().primary.opacity(0.14))
+                                            .border_1()
+                                            .border_color(cx.theme().primary.opacity(0.35))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(
+                                                Icon::new(IconName::Gamepad2)
+                                                    .w(px(20.))
+                                                    .h(px(20.))
+                                                    .text_color(cx.theme().primary),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(ui::heading(jogo.nome.clone()))
+                                            .child(ui::muted(
+                                                cx,
+                                                tf(
+                                                    "games.info",
+                                                    &[
+                                                        ("id", &jogo.steam_id.to_string()),
+                                                        ("process", &jogo.processo),
+                                                    ],
+                                                ),
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(
+                                        Button::new(("play", i))
+                                            .icon(Icon::new(IconName::Play))
+                                            .label(t("games.play"))
+                                            .primary()
+                                            .disabled(!installed || !idle)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.begin_countdown(Some(name.clone()), cx)
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new(("sync", i))
+                                            .icon(Icon::new(IconName::Download))
+                                            .label(t("games.sync"))
+                                            .outline()
+                                            .disabled(self.sync_busy.is_some())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.sync(name_sync.clone(), appid, cx)
+                                            })),
+                                    ),
                             ),
-                        ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .gap_2()
-                                .child(
-                                    Button::new(("play", i))
-                                        .label(t("games.play"))
-                                        .primary()
-                                        .disabled(!installed || !idle)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.begin_countdown(Some(name.clone()), cx)
-                                        })),
-                                )
-                                .child(
-                                    Button::new(("sync", i))
-                                        .label(t("games.sync"))
-                                        .outline()
-                                        .disabled(self.sync_busy.is_some())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.sync(name_sync.clone(), appid, cx)
-                                        })),
-                                ),
-                        );
+                    );
                     if let Some(status) = self.sync_status.get(&jogo.nome) {
                         card = card.child(ui::muted(cx, status.clone()));
                     }

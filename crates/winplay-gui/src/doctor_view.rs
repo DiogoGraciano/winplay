@@ -1,9 +1,11 @@
 //! Tela Diagnóstico: saída do `doctor` com o botão "Corrigir" (o `doctor --fix` do CLI).
 
-use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*};
+use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*, px};
+use gpui_component::Icon;
 use gpui_component::StyledExt as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
+use gpui_kit_assets::IconName;
 use winplay_core::doctor::{self, Check, FixEvent, Status};
 use winplay_core::helper::Helper;
 
@@ -125,7 +127,8 @@ impl Render for DoctorView {
                 let mut body = div()
                     .flex()
                     .flex_col()
-                    .child(div().font_bold().child(c.title.clone()))
+                    .gap_1()
+                    .child(div().font_semibold().child(c.title.clone()))
                     .child(ui::muted(cx, c.detail.clone()));
                 if let Some(hint) = c.hint.as_ref().filter(|_| c.status != Status::Ok) {
                     body = body.child(ui::muted(cx, tf("doctor.hint", &[("hint", hint)])));
@@ -134,12 +137,13 @@ impl Render for DoctorView {
                     div()
                         .flex()
                         .flex_row()
+                        .items_start()
                         .gap_3()
-                        .child(div().w_16().child(ui::colored(
+                        .child(div().w(px(72.)).flex().child(ui::badge(
                             ui::status_color(cx, c.status),
                             status_label(c.status),
                         )))
-                        .child(div().flex_1().child(body)),
+                        .child(div().flex_1().min_w_0().child(body)),
                 )
             })
             .collect();
@@ -151,26 +155,36 @@ impl Render for DoctorView {
         div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(ui::page_title(t("doctor.title")))
+            .gap_4()
             .child(
                 div()
                     .flex()
                     .flex_row()
-                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(ui::page_header(cx, t("doctor.title"), t("doctor.subtitle")))
                     .child(
-                        Button::new("doctor-reload")
-                            .label(t("doctor.reload"))
-                            .outline()
-                            .disabled(self.loading)
-                            .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
-                    )
-                    .child(
-                        Button::new("doctor-fix")
-                            .label(t("doctor.fix"))
-                            .primary()
-                            .disabled(self.fixing || !any_fixable)
-                            .on_click(cx.listener(|this, _, _, cx| this.fix(cx))),
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                Button::new("doctor-reload")
+                                    .icon(Icon::new(IconName::RefreshCw))
+                                    .label(t("doctor.reload"))
+                                    .outline()
+                                    .disabled(self.loading)
+                                    .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
+                            )
+                            .child(
+                                Button::new("doctor-fix")
+                                    .icon(Icon::new(IconName::Wrench))
+                                    .label(t("doctor.fix"))
+                                    .primary()
+                                    .disabled(self.fixing || !any_fixable)
+                                    .on_click(cx.listener(|this, _, _, cx| this.fix(cx))),
+                            ),
                     ),
             )
             .when(self.loading, |d| {

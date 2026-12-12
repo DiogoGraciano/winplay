@@ -1,19 +1,23 @@
 //! Tela Assistente (spec, seção 5.1): disco e modo, ESP, ISO e edição, conta e rede,
 //! debloat e apps, jogos, revisão do plano e confirmação.
 
+use std::path::PathBuf;
+
 use gpui::{
     AppContext as _, Context, ElementId, Entity, EventEmitter, IntoElement, ParentElement, Render,
     Styled, Subscription, Window, div, prelude::*, px,
 };
+use gpui_component::Icon;
 use gpui_component::StyledExt as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme, Disableable};
+use gpui_kit_assets::IconName;
 use winplay_core::config::{Config, EXAMPLE, EspMode, Jogo, Modo, Perfil, Retorno, Senha, Shell};
 use winplay_core::plan::{self, Plan, PlanOptions, RandomIds};
 use winplay_core::render::Secrets;
-use winplay_core::stage::iso::SevenZipIso;
+use winplay_core::stage::iso::{IsoInspector, SevenZipIso};
 use zeroize::Zeroizing;
 
 use crate::confirm::{ConfirmEvent, ConfirmView};
@@ -22,6 +26,7 @@ use crate::env::{EXEC, config_path, env, file_hash, store};
 use crate::form::{FormValues, LibraryChoice, needs_overwrite_warning, save_yaml};
 use crate::i18n::{t, tf};
 use crate::install_view::StartRequest;
+use crate::picker::{PickKind, pick_path};
 use crate::tasks::spawn_job;
 use crate::ui;
 
@@ -142,6 +147,8 @@ pub struct Wizard {
     disks: Vec<DiskEntry>,
     disks_loading: bool,
     disks_error: Option<String>,
+    iso_editions: Vec<String>,
+    iso_scanning: bool,
     existing_install: bool,
     loaded_hash: Option<String>,
     saved_hash: Option<String>,
@@ -219,6 +226,8 @@ impl Wizard {
             disks: Vec::new(),
             disks_loading: false,
             disks_error: None,
+            iso_editions: Vec::new(),
+            iso_scanning: false,
             existing_install: false,
             loaded_hash,
             saved_hash: None,
@@ -510,24 +519,100 @@ impl Wizard {
         cx.notify();
     }
 
+    /// Abre o gerenciador de arquivos nativo para escolher a ISO do Windows.
+    fn browse_iso(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        pick_path(
+            window,
+            cx,
+            PickKind::IsoFile,
+            t("picker.iso"),
+            |this, path, window, cx| {
+                let text = path.display().to_string();
+                this.form.iso = text.clone();
+                this.inputs
+                    .iso
+                    .update(cx, |s, cx| s.set_value(text, window, cx));
+                this.inspect_iso(path, cx);
+            },
+            |this, err, _| {
+                this.error = Some(err);
+            },
+        );
+    }
+
+    /// Lê as edições disponíveis na ISO escolhida para oferecer seleção por clique.
+    fn inspect_iso(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.iso_scanning = true;
+        self.iso_editions.clear();
+        cx.notify();
+        spawn_job(
+            cx,
+            move |_| {
+                let e = env();
+                SevenZipIso { env: e }
+                    .inspect(&path)
+                    .map(|info| {
+                        info.images
+                            .into_iter()
+                            .map(|img| img.name)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            },
+            |_, _, _| {},
+            |this, editions, _| {
+                this.iso_scanning = false;
+                this.iso_editions = editions;
+            },
+        );
+    }
+
+    /// Abre o gerenciador de arquivos nativo para escolher a pasta opcional de drivers.
+    fn browse_drivers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        pick_path(
+            window,
+            cx,
+            PickKind::Directory,
+            t("picker.drivers"),
+            |this, path, window, cx| {
+                let text = path.display().to_string();
+                this.form.drivers = text.clone();
+                this.inputs
+                    .drivers
+                    .update(cx, |s, cx| s.set_value(text, window, cx));
+            },
+            |this, err, _| {
+                this.error = Some(err);
+            },
+        );
+    }
+
     // ---- passos ----
 
     fn step_disco(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut list = div().flex().flex_col().gap_1();
+        let mut list = div().flex().flex_col().gap_2();
         for (i, d) in self.disks.iter().enumerate() {
             let selected = d.by_id == self.form.disco.trim();
             let by_id = d.by_id.clone();
             let mut item = div()
                 .id(("disk", i))
                 .cursor_pointer()
-                .p_2()
-                .rounded_md()
+                .p_3()
+                .rounded_lg()
+                .bg(if selected {
+                    cx.theme().primary.opacity(0.12)
+                } else {
+                    cx.theme().muted
+                })
                 .border_1()
                 .border_color(if selected {
                     cx.theme().primary
                 } else {
                     cx.theme().border
                 })
+                .hover(|s| s.border_color(cx.theme().primary))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.form.disco = by_id.clone();
                     this.inputs
@@ -535,16 +620,40 @@ impl Wizard {
                         .update(cx, |s, cx| s.set_value(by_id.clone(), window, cx));
                     cx.notify();
                 }))
-                .child(div().font_bold().child(d.summary()))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(IconName::HardDrive)
+                                .w(px(16.))
+                                .h(px(16.))
+                                .text_color(if selected {
+                                    cx.theme().primary
+                                } else {
+                                    cx.theme().muted_foreground
+                                }),
+                        )
+                        .child(div().font_semibold().child(d.summary())),
+                )
                 .child(ui::muted(cx, d.by_id.clone()));
+            let mut tags = row();
             if d.mounted {
-                item = item.child(ui::colored(
+                tags = tags.child(ui::badge(
                     cx.theme().warning,
                     tf("disk.mounted", &[("mounts", &d.mounts.join(", "))]),
                 ));
             }
             if d.removable {
-                item = item.child(ui::colored(cx.theme().warning, t("disk.removable")));
+                tags = tags.child(ui::badge(cx.theme().warning, t("disk.removable")));
+            }
+            if d.mounted || d.removable {
+                item = item.child(tags);
             }
             list = list.child(item);
         }
@@ -567,36 +676,13 @@ impl Wizard {
             ),
             ("modo-disco", "modo.disco_inteiro", Modo::DiscoInteiro),
         ];
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(ui::muted(cx, t("wizard.disco.help")))
-            .child(
-                div().child(
-                    Button::new("disks-reload")
-                        .label(t("wizard.disks.reload"))
-                        .outline()
-                        .disabled(self.disks_loading)
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh_system(cx))),
-                ),
-            )
-            .child(disks_block)
-            .child(ui::field(
-                cx,
-                t("field.disco"),
-                Input::new(&self.inputs.disco),
-            ))
-            .child(ui::field(
-                cx,
-                t("field.modo"),
-                row().children(modos.into_iter().map(|(id, key, m)| {
-                    choice(id, t(key), modo == m).on_click(cx.listener(move |this, _, _, cx| {
-                        this.form.modo = m;
-                        cx.notify();
-                    }))
-                })),
-            ))
+        let mut mode_card = ui::section_card(cx, t("field.modo"))
+            .child(row().children(modos.into_iter().map(|(id, key, m)| {
+                choice(id, t(key), modo == m).on_click(cx.listener(move |this, _, _, cx| {
+                    this.form.modo = m;
+                    cx.notify();
+                }))
+            })))
             .child(ui::muted(
                 cx,
                 t(match modo {
@@ -606,27 +692,58 @@ impl Wizard {
                 }),
             ));
         if modo == Modo::ParticaoExistente {
-            col = col.child(ui::field(
+            mode_card = mode_card.child(ui::field(
                 cx,
                 t("field.particao"),
                 Input::new(&self.inputs.particao),
             ));
         }
         if modo == Modo::EspacoLivre {
-            col = col.child(ui::field(
+            mode_card = mode_card.child(ui::field(
                 cx,
                 t("field.tamanho"),
                 Input::new(&self.inputs.tamanho),
             ));
         }
-        col
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                ui::card(cx)
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(ui::muted(cx, t("wizard.disco.help")))
+                            .child(
+                                Button::new("disks-reload")
+                                    .icon(Icon::new(IconName::RefreshCw))
+                                    .label(t("wizard.disks.reload"))
+                                    .outline()
+                                    .disabled(self.disks_loading)
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.refresh_system(cx)),
+                                    ),
+                            ),
+                    )
+                    .child(disks_block)
+                    .child(ui::field(
+                        cx,
+                        t("field.disco"),
+                        Input::new(&self.inputs.disco),
+                    )),
+            )
+            .child(mode_card)
     }
 
     fn step_esp(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let esp = self.form.esp;
-        div()
-            .flex()
-            .flex_col()
+        ui::card(cx)
             .gap_3()
             .child(ui::muted(cx, t("wizard.esp.help")))
             .child(
@@ -659,27 +776,72 @@ impl Wizard {
 
     fn step_iso(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let i = &self.inputs;
-        div()
+        let current_edition = text_of(&i.edicao, cx);
+        let iso_row = div()
             .flex()
-            .flex_col()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(Input::new(&i.iso)))
+            .child(
+                Button::new("browse-iso")
+                    .icon(Icon::new(IconName::FolderOpen))
+                    .label(t("wizard.iso.browse"))
+                    .primary()
+                    .on_click(cx.listener(|this, _, window, cx| this.browse_iso(window, cx))),
+            );
+        let mut iso_card = ui::card(cx)
             .gap_3()
             .child(ui::muted(cx, t("wizard.iso.help")))
-            .child(ui::field(cx, t("field.iso"), Input::new(&i.iso)))
+            .child(ui::field(cx, t("field.iso"), iso_row));
+        if self.iso_scanning {
+            iso_card = iso_card.child(ui::muted(cx, t("wizard.iso.scanning")));
+        } else if !self.iso_editions.is_empty() {
+            let edition_buttons = self.iso_editions.iter().enumerate().map(|(idx, name)| {
+                let selected = current_edition.trim() == name;
+                let value = name.clone();
+                let btn = Button::new(("iso-ed", idx)).label(name.clone());
+                let btn = if selected {
+                    btn.primary()
+                } else {
+                    btn.outline()
+                };
+                btn.on_click(cx.listener(move |this, _, window, cx| {
+                    this.form.edicao = value.clone();
+                    this.inputs
+                        .edicao
+                        .update(cx, |s, cx| s.set_value(value.clone(), window, cx));
+                    cx.notify();
+                }))
+            });
+            iso_card = iso_card.child(ui::field(
+                cx,
+                t("wizard.iso.editions"),
+                row().children(edition_buttons),
+            ));
+        }
+        iso_card = iso_card
             .child(ui::field(cx, t("field.edicao"), Input::new(&i.edicao)))
-            .child(ui::field(cx, t("field.idioma"), Input::new(&i.idioma)))
-            .child(ui::field(cx, t("field.teclado"), Input::new(&i.teclado)))
-            .child(ui::field(cx, t("field.fuso"), Input::new(&i.fuso)))
-            .child(ui::field(cx, t("field.chave"), Input::new(&i.chave)))
+            .child(ui::two_col(
+                ui::field(cx, t("field.idioma"), Input::new(&i.idioma)),
+                ui::field(cx, t("field.teclado"), Input::new(&i.teclado)),
+            ))
+            .child(ui::two_col(
+                ui::field(cx, t("field.fuso"), Input::new(&i.fuso)),
+                ui::field(cx, t("field.chave"), Input::new(&i.chave)),
+            ));
+        iso_card
     }
 
     fn step_conta(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let senha = self.form.senha;
         let i = &self.inputs;
-        let mut col = div()
-            .flex()
-            .flex_col()
+        let mut account_card = ui::card(cx)
             .gap_3()
-            .child(ui::field(cx, t("field.usuario"), Input::new(&i.usuario)))
+            .child(ui::two_col(
+                ui::field(cx, t("field.usuario"), Input::new(&i.usuario)),
+                ui::field(cx, t("field.computador"), Input::new(&i.computador)),
+            ))
             .child(ui::field(
                 cx,
                 t("field.senha_modo"),
@@ -699,26 +861,22 @@ impl Wizard {
                 ]),
             ));
         if senha == Senha::Prompt {
-            col = col
+            account_card = account_card
                 .child(ui::muted(cx, t("wizard.senha.help")))
-                .child(ui::field(cx, t("field.senha"), Input::new(&i.senha1)))
-                .child(ui::field(cx, t("field.senha2"), Input::new(&i.senha2)));
+                .child(ui::two_col(
+                    ui::field(cx, t("field.senha"), Input::new(&i.senha1)),
+                    ui::field(cx, t("field.senha2"), Input::new(&i.senha2)),
+                ));
         }
-        col = col
-            .child(ui::field(
-                cx,
-                t("field.computador"),
-                Input::new(&i.computador),
-            ))
-            .child(ui::field(
-                cx,
-                t("field.wifi_ssid"),
-                Input::new(&i.wifi_ssid),
-            ));
+        let mut net_card = ui::card(cx).gap_3().child(ui::field(
+            cx,
+            t("field.wifi_ssid"),
+            Input::new(&i.wifi_ssid),
+        ));
         let has_ssid = !text_of(&i.wifi_ssid, cx).trim().is_empty();
         if has_ssid {
             let aberta = self.form.wifi_aberta;
-            col = col
+            net_card = net_card
                 .child(
                     Checkbox::new("wifi-aberta")
                         .label(t("field.wifi_aberta"))
@@ -736,7 +894,26 @@ impl Wizard {
                     ))
                 });
         }
-        col.child(ui::field(cx, t("field.drivers"), Input::new(&i.drivers)))
+        let drivers_row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(Input::new(&i.drivers)))
+            .child(
+                Button::new("browse-drivers")
+                    .icon(Icon::new(IconName::FolderOpen))
+                    .label(t("wizard.drivers.browse"))
+                    .outline()
+                    .on_click(cx.listener(|this, _, window, cx| this.browse_drivers(window, cx))),
+            );
+        net_card = net_card.child(ui::field(cx, t("field.drivers"), drivers_row));
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(account_card)
+            .child(net_card)
     }
 
     fn step_debloat(&mut self, cx: &mut Context<Self>) -> gpui::Div {
@@ -747,9 +924,7 @@ impl Wizard {
             ("perfil-gamer", "perfil.gamer", Perfil::Gamer),
             ("perfil-agr", "perfil.agressivo", Perfil::Agressivo),
         ];
-        div()
-            .flex()
-            .flex_col()
+        ui::card(cx)
             .gap_3()
             .child(ui::field(
                 cx,
@@ -769,8 +944,10 @@ impl Wizard {
                     Perfil::Agressivo => "perfil.agressivo.help",
                 }),
             ))
-            .child(ui::field(cx, t("field.manter"), Input::new(&i.manter)))
-            .child(ui::field(cx, t("field.remover"), Input::new(&i.remover)))
+            .child(ui::two_col(
+                ui::field(cx, t("field.manter"), Input::new(&i.manter)),
+                ui::field(cx, t("field.remover"), Input::new(&i.remover)),
+            ))
             .child(ui::field(cx, t("field.apps"), Input::new(&i.apps)))
             .child(ui::muted(cx, t("wizard.apps.help")))
     }
@@ -1087,21 +1264,83 @@ impl Wizard {
 impl Render for Wizard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.step.index();
-        let header = row().children(STEPS.iter().enumerate().map(|(i, (_, key))| {
-            let color = if i == current {
-                cx.theme().primary
-            } else if i < current {
-                cx.theme().success
+        let total = STEPS.len();
+        let progress_pct = ((current + 1) as f32) / (total as f32);
+        let pills = row().children(STEPS.iter().enumerate().map(|(i, (step, key))| {
+            let step = *step;
+            let done = i < current;
+            let active = i == current;
+            let (bg, border, fg) = if active {
+                (
+                    cx.theme().primary,
+                    cx.theme().primary,
+                    cx.theme().primary_foreground,
+                )
+            } else if done {
+                (
+                    cx.theme().success.opacity(0.14),
+                    cx.theme().success.opacity(0.45),
+                    cx.theme().success,
+                )
             } else {
-                cx.theme().muted_foreground
+                (
+                    cx.theme().muted,
+                    cx.theme().border,
+                    cx.theme().muted_foreground,
+                )
             };
-            let text = format!("{}. {}", i + 1, t(key));
-            let d = div().text_sm().text_color(color).child(text);
-            if i == current { d.font_bold() } else { d }
+            let mut chip = div()
+                .id(("step-pill", i))
+                .px_2p5()
+                .py_1()
+                .rounded_md()
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .text_xs()
+                .font_medium()
+                .text_color(fg)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1();
+            if done {
+                chip = chip
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.started {
+                            this.error = None;
+                            this.overwrite_pending = false;
+                            if this.step == Step::Confirmacao {
+                                this.confirm = None;
+                                this._confirm_sub = None;
+                            }
+                            this.step = step;
+                            cx.notify();
+                        }
+                    }))
+                    .child(Icon::new(IconName::Check).w(px(12.)).h(px(12.)));
+            }
+            chip.child(format!("{}. {}", i + 1, t(key)))
         }));
+        let header = div().flex().flex_col().gap_2().child(pills).child(
+            div()
+                .w_full()
+                .h(px(4.))
+                .rounded_full()
+                .bg(cx.theme().muted)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .w(gpui::relative(progress_pct))
+                        .rounded_full()
+                        .bg(cx.theme().primary),
+                ),
+        );
 
         let body = if self.started {
-            div().child(ui::colored(cx.theme().success, t("wizard.started")))
+            ui::card(cx).child(ui::colored(cx.theme().success, t("wizard.started")))
         } else {
             match self.step {
                 Step::Disco => self.step_disco(cx),
@@ -1130,18 +1369,30 @@ impl Render for Wizard {
         } else {
             t("wizard.next")
         };
-        let mut footer = row();
-        if self.step.index() > 0 && !self.started {
-            footer = footer.child(
+        let mut footer = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .pt_3()
+            .border_t_1()
+            .border_color(cx.theme().border);
+        let back_slot = if self.step.index() > 0 && !self.started {
+            div().child(
                 Button::new("wizard-back")
+                    .icon(Icon::new(IconName::ArrowLeft))
                     .label(t("wizard.back"))
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
-            );
-        }
+            )
+        } else {
+            div()
+        };
+        footer = footer.child(back_slot);
         if self.step != Step::Confirmacao && !self.started {
             footer = footer.child(
                 Button::new("wizard-next")
+                    .icon(Icon::new(IconName::ArrowRight))
                     .label(next_label)
                     .primary()
                     .disabled(!can_next)
@@ -1152,11 +1403,15 @@ impl Render for Wizard {
         let mut col = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(ui::page_title(t("wizard.title")))
+            .gap_4()
+            .child(ui::page_header(cx, t("wizard.title"), t("wizard.subtitle")))
             .child(header);
         if let Some(e) = &self.error {
-            col = col.child(ui::colored(cx.theme().danger, e.clone()));
+            col = col.child(
+                ui::card(cx)
+                    .border_color(cx.theme().danger)
+                    .child(ui::colored(cx.theme().danger, e.clone())),
+            );
         }
         col.child(body).child(footer)
     }

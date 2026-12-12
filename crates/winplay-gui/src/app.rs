@@ -1,18 +1,21 @@
-//! Janela principal: barra lateral e a tela ativa.
+//! Janela principal: barra lateral com identidade visual e área de conteúdo centralizada.
 
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription,
-    Window, div, prelude::*,
+    Window, div, prelude::*, px,
 };
 use gpui_component::ActiveTheme;
+use gpui_component::Icon;
 use gpui_component::StyledExt as _;
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::Button;
+use gpui_kit_assets::IconName;
 
 use crate::doctor_view::DoctorView;
 use crate::games_view::GamesView;
 use crate::home_view::{HomeEvent, HomeView};
 use crate::i18n::t;
 use crate::install_view::InstallView;
+use crate::theme;
 use crate::ui;
 use crate::wizard::{Wizard, WizardEvent};
 
@@ -23,6 +26,16 @@ pub enum Screen {
     Install,
     Games,
     Doctor,
+}
+
+fn screen_icon(screen: Screen) -> IconName {
+    match screen {
+        Screen::Home => IconName::House,
+        Screen::Wizard => IconName::Sparkles,
+        Screen::Install => IconName::HardDrive,
+        Screen::Games => IconName::Gamepad2,
+        Screen::Doctor => IconName::Stethoscope,
+    }
 }
 
 const SCREENS: [(Screen, &str, &str); 5] = [
@@ -93,17 +106,46 @@ impl AppView {
 
 impl Render for AppView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_dark = cx.theme().mode.is_dark();
         let nav = SCREENS.iter().map(|(screen, id, key)| {
             let screen = *screen;
-            let button = Button::new(*id)
-                .label(t(key))
-                .on_click(cx.listener(move |this, _, _, cx| this.go(screen, cx)));
-            div().w_full().child(if self.screen == screen {
-                button.primary()
+            let active = self.screen == screen;
+            let text_color = if active {
+                cx.theme().primary_foreground
             } else {
-                button.ghost()
-            })
+                cx.theme().sidebar_foreground
+            };
+            let bg = if active {
+                cx.theme().primary
+            } else {
+                gpui::transparent_black()
+            };
+            let hover_bg = if active {
+                cx.theme().primary_hover
+            } else {
+                cx.theme().sidebar_accent
+            };
+            div()
+                .id(*id)
+                .w_full()
+                .px_3()
+                .py_2()
+                .rounded_lg()
+                .bg(bg)
+                .hover(move |s| s.bg(hover_bg))
+                .cursor_pointer()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .text_sm()
+                .font_medium()
+                .text_color(text_color)
+                .on_click(cx.listener(move |this, _, _, cx| this.go(screen, cx)))
+                .child(Icon::new(screen_icon(screen)).w(px(16.)).h(px(16.)))
+                .child(t(key))
         });
+
         let content = match self.screen {
             Screen::Home => div().child(self.home.clone()),
             Screen::Wizard => div().child(self.wizard.clone()),
@@ -111,6 +153,18 @@ impl Render for AppView {
             Screen::Games => div().child(self.games.clone()),
             Screen::Doctor => div().child(self.doctor.clone()),
         };
+
+        let theme_icon = if is_dark {
+            IconName::Sun
+        } else {
+            IconName::Moon
+        };
+        let theme_label = if is_dark {
+            t("theme.light")
+        } else {
+            t("theme.dark")
+        };
+
         div()
             .size_full()
             .flex()
@@ -123,11 +177,76 @@ impl Render for AppView {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .p_2()
+                    .justify_between()
+                    .p_3()
                     .bg(cx.theme().sidebar)
-                    .child(div().p_2().text_lg().font_bold().child(t("app.name")))
-                    .children(nav),
+                    .border_r_1()
+                    .border_color(cx.theme().sidebar_border)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .child(
+                                // Cabeçalho da marca com logo oficial + subtítulo
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .px_2()
+                                    .py_2()
+                                    .child(ui::logo(38.))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_lg()
+                                                    .font_bold()
+                                                    .text_color(cx.theme().foreground)
+                                                    .child(t("app.name")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .child(t("app.tagline")),
+                                            ),
+                                    ),
+                            )
+                            .child(div().h(px(1.)).bg(cx.theme().sidebar_border))
+                            .child(div().flex().flex_col().gap_1().children(nav)),
+                    )
+                    .child(
+                        // Rodapé da sidebar: alternador de tema e versão
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .pt_3()
+                            .border_t_1()
+                            .border_color(cx.theme().sidebar_border)
+                            .child(
+                                Button::new("toggle-theme")
+                                    .icon(Icon::new(theme_icon))
+                                    .label(theme_label)
+                                    .outline()
+                                    .w_full()
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        theme::toggle(cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
+                            ),
+                    ),
             )
             .child(
                 div()
@@ -138,8 +257,9 @@ impl Render for AppView {
                     .min_w_0()
                     .h_full()
                     .overflow_y_scroll()
-                    .p_4()
-                    .child(content),
+                    .px_8()
+                    .py_6()
+                    .child(ui::content_container().child(content)),
             )
     }
 }

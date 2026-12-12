@@ -11,6 +11,9 @@ const PT_BR: &[(&str, &str)] = &[
     // app
     ("app.name", "winplay"),
     ("app.title", "winplay"),
+    ("app.tagline", "Linux → Windows"),
+    ("theme.light", "Tema claro"),
+    ("theme.dark", "Tema escuro"),
     ("nav.home", "Início"),
     ("nav.wizard", "Assistente"),
     ("nav.install", "Instalação"),
@@ -43,6 +46,10 @@ const PT_BR: &[(&str, &str)] = &[
     ("severity.info", "Info"),
     // início
     ("home.title", "Início"),
+    (
+        "home.subtitle",
+        "Instale um Windows enxuto para jogos e alterne entre sistemas com um clique.",
+    ),
     ("home.loading", "Carregando..."),
     ("home.install", "Instalação"),
     (
@@ -56,6 +63,10 @@ const PT_BR: &[(&str, &str)] = &[
     ("home.all_ok", "Nenhum aviso nem erro."),
     // diagnóstico
     ("doctor.title", "Diagnóstico"),
+    (
+        "doctor.subtitle",
+        "Confere dependências, firmware UEFI, TPM 2.0, Secure Boot, CPU, relógio e Vulkan.",
+    ),
     ("doctor.reload", "Verificar de novo"),
     ("doctor.fix", "Corrigir"),
     ("doctor.loading", "Verificando..."),
@@ -73,6 +84,10 @@ const PT_BR: &[(&str, &str)] = &[
     ("doctor.fix.failed", "A correção falhou: {error}"),
     // instalação
     ("install.title", "Instalação"),
+    (
+        "install.subtitle",
+        "Acompanhe cada fase entre Linux, WinPE e Windows.",
+    ),
     ("install.none", "Nenhuma instalação em andamento."),
     ("install.current", "Fase atual: {n} ({name})"),
     ("install.no_install", "nenhuma instalação"),
@@ -139,6 +154,10 @@ const PT_BR: &[(&str, &str)] = &[
     // jogos
     ("games.title", "Jogos"),
     (
+        "games.subtitle",
+        "Inicie jogos diretamente no Windows ou sincronize a biblioteca pela Steam.",
+    ),
+    (
         "games.not_installed",
         "O Windows ainda não foi instalado e finalizado. Os botões de jogar ficam disponíveis depois da fase 8.",
     ),
@@ -183,6 +202,19 @@ const PT_BR: &[(&str, &str)] = &[
     ),
     // assistente
     ("wizard.title", "Assistente de instalação"),
+    (
+        "wizard.subtitle",
+        "Configure o disco, a ISO oficial do Windows 11, conta, debloat e jogos.",
+    ),
+    ("picker.iso", "Selecionar ISO do Windows 11"),
+    ("picker.drivers", "Selecionar pasta de drivers"),
+    ("wizard.iso.browse", "Procurar ISO..."),
+    (
+        "wizard.iso.scanning",
+        "Lendo as edições disponíveis na ISO...",
+    ),
+    ("wizard.iso.editions", "Edições encontradas na ISO"),
+    ("wizard.drivers.browse", "Procurar pasta..."),
     ("wizard.back", "Voltar"),
     ("wizard.next", "Próximo"),
     ("wizard.to_confirm", "Ir para a confirmação"),
