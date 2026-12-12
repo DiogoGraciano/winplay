@@ -168,26 +168,38 @@ fn fresh_install(
     }
 
     let (label, size) = plan.format_target().context("plano sem partição alvo")?;
+    let size_str = size.to_string();
+    let disk_desc = plan
+        .disk
+        .as_ref()
+        .map(|d| format!("{} ({})", d.device, d.by_id))
+        .unwrap_or_else(|| "disco alvo".into());
     println!();
-    println!(
-        "Para confirmar a formatação, digite o label e o tamanho da partição alvo, como aparecem acima."
-    );
-    let typed_label = prompt::line(&format!("Label (`{label}`): "))?;
-    let typed_size = prompt::line(&format!("Tamanho (`{size}`): "))?;
-    let accept = if plan.destroys_data() {
+    let confirmation = if plan.destroys_data() {
         println!(
-            "Este plano APAGA dados existentes (veja \"Partições que serão APAGADAS\" ou o aviso do --wipe)."
+            "Alvo: {disk_desc} · Partição {label} ({}) — este plano APAGA dados existentes (veja \"Partições que serão APAGADAS\" ou o aviso do --wipe acima).",
+            size.human()
         );
-        prompt::line("Digite APAGAR para aceitar a perda: ")? == "APAGAR"
+        let typed =
+            prompt::line("Digite APAGAR para confirmar a formatação e aceitar a perda de dados: ")?;
+        let accept = typed.trim().eq_ignore_ascii_case("APAGAR");
+        (label.to_string(), size_str, accept)
     } else {
-        false
+        println!(
+            "Alvo: {disk_desc} · Partição {label} ({size} / {}).",
+            size.human()
+        );
+        let typed_label = prompt::line(&format!(
+            "Digite `{label}` para confirmar a formatação ({size}): "
+        ))?;
+        (typed_label, size_str, false)
     };
     let confirmed = match plan::confirm(
         plan,
         Confirmation {
-            label: &typed_label,
-            size: &typed_size,
-            accept_data_loss: accept,
+            label: &confirmation.0,
+            size: &confirmation.1,
+            accept_data_loss: confirmation.2,
         },
     ) {
         Ok(c) => c,

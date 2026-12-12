@@ -487,17 +487,30 @@ const PT_BR: &[(&str, &str)] = &[
     ("confirm.title", "Confirmação da formatação"),
     (
         "confirm.explain",
-        "Nada foi escrito ainda. Para formatar a partição {label} ({size}), digite o label e o tamanho dela, exatamente como no plano acima.",
+        "Nada foi escrito ainda. Confira abaixo o disco e as partições que serão criadas ou formatadas:",
     ),
-    ("confirm.label", "Label da partição a formatar ({label})"),
-    ("confirm.size", "Tamanho da partição a formatar ({size})"),
+    ("confirm.disk", "Disco alvo"),
+    ("confirm.target", "Modo: {modo} · Windows: {label} ({size})"),
+    ("confirm.library", "Biblioteca de jogos: GAMES ({size})"),
     (
         "confirm.destroys",
-        "Este plano APAGA dados existentes (veja as partições que serão apagadas e o aviso de --wipe no plano).",
+        "Atenção: este plano APAGA dados existentes no disco:",
+    ),
+    (
+        "confirm.wipe_target",
+        "A assinatura da partição existente será apagada antes de formatar.",
+    ),
+    (
+        "confirm.will_unmount",
+        "As partições de dados montadas neste disco serão desmontadas automaticamente antes da formatação.",
     ),
     (
         "confirm.apagar",
-        "Digite {word} para aceitar a perda dos dados",
+        "Digite {word} para confirmar a formatação e aceitar a perda de dados",
+    ),
+    (
+        "confirm.checkbox",
+        "Confirmo criar e formatar a partição {label} ({size}) no disco acima",
     ),
     (
         "confirm.cancelled",

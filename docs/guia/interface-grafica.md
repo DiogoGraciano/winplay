@@ -56,4 +56,5 @@ O Assistente só avança quando o passo atual está consistente e mantém um his
 - Exibe todos os **Erros**, **Avisos** e **Infos**, as opções avançadas do plano (**Aceitar disco removível ou USB**, **Aceitar ESP que já tem outro Windows**, **Apagar a assinatura da partição existente**, **Desmontar partições de dados do disco**) e o plano textual completo com comandos e tabela GPT prevista.
 
 ### 8. Confirmação
-- Espelha a mesma confirmação do CLI: você precisa digitar o **rótulo da partição** e o **tamanho exato** do alvo — e digitar `APAGAR` sempre que o modo destruir dados existentes (`disco-inteiro` ou `particao-existente` com apagamento de assinatura).
+- Exibe um resumo direto do disco alvo, do modo escolhido, das partições que serão criadas (`GAMEWIN`, `GAMES` quando houver) e, em modo destrutivo, das partições que serão apagadas.
+- **Confirmação em um único passo:** basta marcar a caixa de confirmação (quando o plano usa `espaco-livre` ou partição vazia) ou digitar `APAGAR` (quando o plano destrói dados existentes, como `disco-inteiro` ou `particao-existente` com apagamento de assinatura) e clicar em **Iniciar instalação**.

@@ -55,7 +55,7 @@ winplay install --dry-run
 
 ## Passo 4: Inicie a instalação (Fases 2 a 4 no Linux)
 
-Pela GUI, basta digitar o nome da partição/tamanho (e `APAGAR`, caso o modo apague dados existentes) e clicar em confirmar. Pelo terminal:
+Pela GUI, confira o resumo do disco e faça a confirmação única (marcando a caixa de confirmação ou digitando `APAGAR`, se houver perda de dados) antes de clicar em **Iniciar instalação**. Pelo terminal:
 
 ```sh
 winplay install
@@ -63,7 +63,7 @@ winplay install
 
 O que acontece agora:
 - O winplay pede as senhas marcadas como `prompt` (conta Windows e Wi-Fi opcional) — elas **nunca são gravadas no `winplay.yaml`**, vão apenas para o payload temporário e são removidas pelo Windows ao final do provisionamento.
-- Você confirma no terminal os dados exatos do plano.
+- Você confirma no terminal a criação/formatação da partição alvo (digitando `GAMEWIN` em modos não destrutivos ou `APAGAR` quando houver perda de dados).
 - O agente `pkexec` solicita sua senha de administrador para particionar o disco via `winplay-helper`.
 - O winplay copia o WinPE e a imagem da ISO para a partição `WPSETUP`, verifica checksums e configura o `BootNext` UEFI para o próximo boot ser o WinPE.
 
