@@ -107,7 +107,7 @@ if not exist "%SETUPL%:\sources\install.swm" call :die "install.swm ausente na W
 set "SCR=W:\$winplay-scratch"
 mkdir "%SCR%" >nul 2>&1
 call :log "dism /Apply-Image (pode demorar varios minutos)"
-dism /Apply-Image /ImageFile:%SETUPL%:\sources\install.swm /SWMFile:%SETUPL%:\sources\install*.swm /Index:1 /ApplyDir:W:\ /ScratchDir:%SCR% /LogPath:%DISMLOG% >>"%LOG%" 2>&1
+dism /Apply-Image /ImageFile:%SETUPL%:\sources\install.swm /SWMFile:%SETUPL%:\sources\install*.swm /Index:1 /ApplyDir:W:\ /ScratchDir:%SCR% /LogPath:%DISMLOG%
 if not "%ERRORLEVEL%"=="0" call :die "dism /Apply-Image falhou"
 if not exist "W:\Windows\System32\config\SYSTEM" call :die "imagem aplicada sem o hive SYSTEM"
 call :log "imagem aplicada"
@@ -115,7 +115,7 @@ call :log "imagem aplicada"
 rem --- Passo 6: drivers no sistema aplicado -----------------------------------
 if not defined HASDRV goto :sem_drivers
 call :log "dism /Add-Driver"
-dism /Image:W:\ /Add-Driver /Driver:X:\winplay\drivers /Recurse /ScratchDir:%SCR% /LogPath:%DISMLOG% >>"%LOG%" 2>&1
+dism /Image:W:\ /Add-Driver /Driver:X:\winplay\drivers /Recurse /ScratchDir:%SCR% /LogPath:%DISMLOG%
 if not "%ERRORLEVEL%"=="0" call :die "dism /Add-Driver falhou"
 :sem_drivers
 rd /s /q "%SCR%" >nul 2>&1
@@ -174,6 +174,7 @@ rem Subrotinas
 rem ===========================================================================
 
 :log
+echo [%time%] %~1
 >>"%LOG%" echo [%date% %time%] %~1
 goto :eof
 
@@ -332,10 +333,15 @@ rem Tratador de erro: nunca retorna. %1 = mensagem curta (ASCII, sem aspas).
 :die
 set "ERRMSG=%~1"
 call :log "ERRO: %ERRMSG%"
+echo.
+echo ============================================================
+echo   ERRO NO WINPLAY: %ERRMSG%
+echo   Consulte X:\winplay-deploy.log e WPSETUP\winplay\logs\
+echo ============================================================
 rem Modo de depuracao (so no teste em VM): mostra o log e nao reinicia.
 if exist "%WP%\debug" (
     type "%LOG%"
-    echo winplay: modo de depuracao, sem reiniciar.
+    echo Winplay: modo de depuracao, sem reiniciar.
     cmd /k
 )
 if defined REGLOADED reg unload HKLM\WPSYS >nul 2>&1
@@ -344,8 +350,9 @@ if "%BCDBOOT_DONE%"=="1" (
     call :log "devolvendo a ordem de boot ao firmware"
     bcdedit /set {fwbootmgr} displayorder {bootmgr} /addlast >>"%LOG%" 2>&1
 )
-call :log "reiniciando apos o erro"
+call :log "reiniciando em 15 segundos apos o erro"
 call :copy_logs
+ping -n 16 127.0.0.1 >nul 2>&1
 wpeutil reboot
 ping -n 120 127.0.0.1 >nul 2>&1
 exit 1
