@@ -108,6 +108,13 @@ pub(crate) fn efi_entry(ctx: &Ctx<'_>, store: &RegistryStore, id: Uuid) -> Resul
     })
 }
 
+fn is_setup_entry(entry: &efi::BootEntry, reg: &Registry) -> bool {
+    entry.label == SETUP_ENTRY_LABEL
+        || reg
+            .partition(Role::Setup)
+            .is_some_and(|p| entry.points_to(&p.partuuid.to_string(), FALLBACK_LOADER))
+}
+
 pub(crate) fn remove_entry(
     ctx: &Ctx<'_>,
     store: &RegistryStore,
@@ -124,13 +131,17 @@ pub(crate) fn remove_entry(
             ))?;
         }
     }
-    let Some(entry) = reg.setup_entry else {
+    if reg.setup_entry.is_none() && reg.partition(Role::Setup).is_none() {
         return Ok(());
-    };
+    }
     let state = boot_state(ctx, true)?;
-    if let Some(e) = state.entry(entry) {
-        // Só apaga se ainda é a nossa entrada (o número pode ter sido reaproveitado).
-        if e.label != SETUP_ENTRY_LABEL {
+    let mut deleted = Vec::new();
+    if let Some(entry) = reg.setup_entry
+        && let Some(e) = state.entry(entry)
+    {
+        // Alguns firmwares renomeiam a entrada do fallback loader para "UEFI OS":
+        // aceita também se o PARTUUID ainda aponta para a nossa WPSETUP.
+        if !is_setup_entry(e, &reg) {
             return refuse(format!(
                 "a entrada Boot{} não é mais a da WPSETUP",
                 hex4(entry)
@@ -144,6 +155,23 @@ pub(crate) fn remove_entry(
                 hex4(entry),
             ],
         ))?;
+        deleted.push(entry);
+    }
+    if let Some(setup) = reg.partition(Role::Setup) {
+        let setup_uuid = setup.partuuid.to_string();
+        for e in &state.entries {
+            if !deleted.contains(&e.number) && e.points_to(&setup_uuid, FALLBACK_LOADER) {
+                ctx.exec.run_ok(&Cmd::mutate(
+                    "efibootmgr",
+                    [
+                        "--delete-bootnum".to_string(),
+                        "--bootnum".into(),
+                        hex4(e.number),
+                    ],
+                ))?;
+                deleted.push(e.number);
+            }
+        }
     }
     reg.setup_entry = None;
     store.save(&reg)

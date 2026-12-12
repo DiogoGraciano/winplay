@@ -1012,6 +1012,58 @@ fn boot_entries_keep_the_linux_first() {
 }
 
 #[test]
+fn remove_entry_accepts_firmware_renamed_uefi_os_for_wpsetup() {
+    let h = Harness::new();
+    let req = partitioned(&h, SECOND_DISK, "nova");
+    let id = req.install_id;
+    let setup_uuid = req.layout.partition(Role::Setup).unwrap().partuuid;
+
+    let entry: EntryResult = h.ok(&Request::EfiEntry { install_id: id });
+    h.sys.efi.lock().unwrap().entries.insert(
+        entry.entry,
+        (
+            "UEFI OS".into(),
+            format!("HD(4,GPT,{setup_uuid},0x1909e800,0x1200000)/\\EFI\\BOOT\\BOOTX64.EFI0000424f"),
+        ),
+    );
+
+    h.ok::<Value>(&Request::RemoveEntry {
+        install_id: id,
+        windows: false,
+    });
+    assert!(!h.sys.efi.lock().unwrap().entries.contains_key(&entry.entry));
+}
+
+#[test]
+fn remove_entry_refuses_reused_bootnum_pointing_elsewhere() {
+    let h = Harness::new();
+    let req = partitioned(&h, SECOND_DISK, "nova");
+    let id = req.install_id;
+
+    let entry: EntryResult = h.ok(&Request::EfiEntry { install_id: id });
+    h.sys.efi.lock().unwrap().entries.insert(
+        entry.entry,
+        (
+            "Outro SO".into(),
+            "HD(1,GPT,aaaaaaaa-0000-4000-8000-000000000001,0x800,0x200000)/\\EFI\\BOOT\\BOOTX64.EFI".into(),
+        ),
+    );
+
+    let err = h.refused(
+        Flavor::Admin,
+        &Request::RemoveEntry {
+            install_id: id,
+            windows: false,
+        },
+    );
+    assert!(
+        err.contains("não é mais a da WPSETUP"),
+        "mensagem inesperada: {err}"
+    );
+    assert!(h.sys.efi.lock().unwrap().entries.contains_key(&entry.entry));
+}
+
+#[test]
 fn delete_partition_checks_the_marker_first() {
     let h = Harness::new();
     let req = partitioned(&h, SECOND_DISK, "nova");
