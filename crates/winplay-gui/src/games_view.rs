@@ -107,6 +107,11 @@ impl GamesView {
         self.launching
     }
 
+    #[cfg(test)]
+    pub fn set_sync_status(&mut self, game: impl Into<String>, status: impl Into<String>) {
+        self.sync_status.insert(game.into(), status.into());
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         spawn_job(
             cx,

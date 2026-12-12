@@ -1,6 +1,6 @@
 # Comandos (CLI e GUI)
 
-O winplay oferece dois executáveis principais para o usuário: `winplay` (CLI) e `winplay-gui` (interface gráfica em GPUI). Nenhum dos dois deve ser executado com `sudo`.
+O **Winplay** oferece dois executáveis principais para o usuário: `winplay` (CLI) e `winplay-gui` (interface gráfica em GPUI). Nenhum dos dois deve ser executado com `sudo`.
 
 ## CLI: `winplay`
 
@@ -24,7 +24,7 @@ A flag global `--config <ARQUIVO>` permite apontar para um arquivo YAML diferent
 | `winplay windows [--agora]` | Entra no Windows sem abrir nenhum jogo específico. | Sim (`winplay-helper-session`) |
 | `winplay sync [<jogo> \| --login <usuario>]` | Faz login no `steamcmd` (`--login`) ou baixa/atualiza os jogos cadastrados na partição `GAMES`. | Baixa na partição `GAMES` |
 | `winplay shortcuts` | Recria os atalhos `.desktop` dos jogos em `~/.local/share/applications/`. | Apenas arquivos `.desktop` |
-| `winplay uninstall` | Remove entradas de boot UEFI e apenas as partições criadas por esta instalação do winplay. | Sim (`pkexec`) |
+| `winplay uninstall` | Remove entradas de boot UEFI e apenas as partições criadas por esta instalação do Winplay. | Sim (`pkexec`) |
 | `winplay doctor [--json] [--fix]` | Confere dependências, UEFI, `BootOrder`, TPM 2.0, Secure Boot, CPU, Intel VMD, RTC e Vulkan. | Somente leitura (ou `--fix`) |
 
 ### Opções compartilhadas por `plan` e `install`

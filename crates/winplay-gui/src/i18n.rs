@@ -9,8 +9,8 @@ use std::sync::OnceLock;
 /// Tabela pt-BR: chave e texto.
 const PT_BR: &[(&str, &str)] = &[
     // app
-    ("app.name", "winplay"),
-    ("app.title", "winplay"),
+    ("app.name", "Winplay"),
+    ("app.title", "Winplay"),
     ("app.tagline", "Linux → Windows"),
     ("theme.light", "Tema claro"),
     ("theme.dark", "Tema escuro"),
@@ -251,7 +251,7 @@ const PT_BR: &[(&str, &str)] = &[
     ("debloat.preview.kept_user", "Mantido por você"),
     (
         "debloat.preview.kept_protected",
-        "Protegido pelo winplay (nunca removido)",
+        "Protegido pelo Winplay (nunca removido)",
     ),
     ("debloat.preview.none", "Nenhum pacote."),
     (
@@ -264,7 +264,7 @@ const PT_BR: &[(&str, &str)] = &[
     ),
     (
         "disk.unmount_help",
-        "Este disco tem partições de dados montadas. Marque abaixo se quiser que o winplay desmonte e apague o disco inteiro automaticamente.",
+        "Este disco tem partições de dados montadas. Marque abaixo se quiser que o Winplay desmonte e apague o disco inteiro automaticamente.",
     ),
     ("wizard.back", "Voltar"),
     ("wizard.next", "Próximo"),
@@ -279,7 +279,7 @@ const PT_BR: &[(&str, &str)] = &[
     ),
     (
         "wizard.existing_install",
-        "Já existe uma instalação do winplay. Acompanhe-a na tela Instalação ou remova-a com `winplay uninstall` antes de instalar de novo.",
+        "Já existe uma instalação do Winplay. Acompanhe-a na tela Instalação ou remova-a com `winplay uninstall` antes de instalar de novo.",
     ),
     ("step.disco", "Disco e modo"),
     ("step.esp", "ESP"),
@@ -335,11 +335,11 @@ const PT_BR: &[(&str, &str)] = &[
     ),
     (
         "esp.existente.help",
-        "Reaproveita a ESP do Linux no mesmo disco. O winplay só mexe em \\EFI\\Microsoft e faz backup do \\EFI\\Boot\\bootx64.efi.",
+        "Reaproveita a ESP do Linux no mesmo disco. O Winplay só mexe em \\EFI\\Microsoft e faz backup do \\EFI\\Boot\\bootx64.efi.",
     ),
     (
         "wizard.iso.help",
-        "A ISO oficial do Windows 11 fica com você; o winplay só lê. O nome da edição precisa existir na ISO (ex.: Windows 11 Pro).",
+        "A ISO oficial do Windows 11 fica com você; o Winplay só lê. O nome da edição precisa existir na ISO (ex.: Windows 11 Pro).",
     ),
     ("field.iso", "Caminho da ISO"),
     ("field.edicao", "Edição"),

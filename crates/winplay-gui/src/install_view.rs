@@ -84,6 +84,26 @@ impl InstallView {
         view
     }
 
+    #[cfg(test)]
+    pub fn new_demo(
+        state: Option<State>,
+        lines: Vec<String>,
+        message: Option<(bool, String)>,
+        can_reschedule: bool,
+    ) -> Self {
+        Self {
+            state,
+            state_error: None,
+            lines,
+            busy: None,
+            cancel: None,
+            message,
+            can_reschedule,
+            confirm_reboot: false,
+            config_changed: false,
+        }
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         spawn_job(
             cx,

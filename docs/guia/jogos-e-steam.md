@@ -1,6 +1,8 @@
 # Jogos, Steam e biblioteca compartilhada
 
-Depois que o Windows chega à Fase 8 (`finalizado`), o winplay automatiza todo o ciclo de abrir um jogo no Windows e voltar para o Linux quando você termina de jogar.
+Depois que o Windows chega à Fase 8 (`finalizado`), o **Winplay** automatiza todo o ciclo de abrir um jogo no Windows e voltar para o Linux quando você termina de jogar.
+
+![Tela Jogos do Winplay](/screenshots/03-jogos.png)
 
 ## Cadastrando jogos (`jogos`)
 
@@ -39,14 +41,14 @@ biblioteca:
   tamanho: 300G          # obrigatório se particao: criar (mínimo 1G)
 ```
 
-- **`criar`**: o winplay cria e formata uma partição `GAMES` (NTFS) durante o particionamento inicial (`winplay install`).
+- **`criar`**: o Winplay cria e formata uma partição `GAMES` (NTFS) durante o particionamento inicial (`winplay install`).
 - **`/dev/disk/by-partuuid/...`**: reaproveita uma partição NTFS já existente (ela **não** é apagada pelo `winplay uninstall`).
 
 ### Baixando e atualizando jogos pelo Linux (`winplay sync`)
 
 Com `steamcmd` instalado e a biblioteca `GAMES` configurada:
 
-1. Faça login uma vez na Steam (o token fica salvo no `steamcmd`; o winplay guarda apenas o nome de usuário):
+1. Faça login uma vez na Steam (o token fica salvo no `steamcmd`; o Winplay guarda apenas o nome de usuário):
 
 ```sh
 winplay sync --login meu_usuario_steam
@@ -60,7 +62,7 @@ winplay sync
 winplay sync pubg
 ```
 
-Durante o `sync`, o winplay monta a partição `GAMES` temporariamente via `winplay-helper`, garante a pasta da biblioteca Steam no formato esperado pelo Windows (`appmanifest_<id>.acf` + arquivos do jogo) e desmonta a partição ao terminar.
+Durante o `sync`, o Winplay monta a partição `GAMES` temporariamente via `winplay-helper`, garante a pasta da biblioteca Steam no formato esperado pelo Windows (`appmanifest_<id>.acf` + arquivos do jogo) e desmonta a partição ao terminar.
 
 ## Abrindo jogos e voltando para o Linux
 
@@ -82,7 +84,7 @@ Você também pode usar a tela **Jogos** da `winplay-gui` ou os atalhos `.deskto
 
 ### Como o retorno ao Linux funciona (`sessao`)
 
-Antes de trocar de sistema, o winplay grava um token de sessão assinado na partição `GAMES` (ou `WPSETUP`) com validade configurável (`sessao.validade`, padrão `30m`), monta e desmonta as partições do Windows para não corromper o NTFS e configura `BootNext` para o Windows.
+Antes de trocar de sistema, o Winplay grava um token de sessão assinado na partição `GAMES` (ou `WPSETUP`) com validade configurável (`sessao.validade`, padrão `30m`), monta e desmonta as partições do Windows para não corromper o NTFS e configura `BootNext` para o Windows.
 
 Ao iniciar o Windows:
 1. O `launcher.ps1` lê a sessão ativa dentro do prazo de validade.
@@ -95,7 +97,7 @@ Ao iniciar o Windows:
 ### `retorno: reboot` vs `retorno: hibernate`
 
 - **`reboot` (padrão):** encerra a sessão do Linux normalmente e reinicia no Windows. Mais rápido e sem depender de arquivo/partição de swap.
-- **`hibernate`:** tenta hibernar o Linux (`systemctl hibernate`) antes de passar pelo bootloader até o Windows, preservando seus aplicativos Linux abertos ao voltar. Se o sistema não tiver suporte válido a hibernação (ou faltar swap configurado), o winplay avisa e cai com segurança para `reboot`.
+- **`hibernate`:** tenta hibernar o Linux (`systemctl hibernate`) antes de passar pelo bootloader até o Windows, preservando seus aplicativos Linux abertos ao voltar. Se o sistema não tiver suporte válido a hibernação (ou faltar swap configurado), o Winplay avisa e cai com segurança para `reboot`.
 
 ::: tip Jogar sem digitar senha
 Rode `winplay doctor --fix` uma vez após finalizar a instalação. Isso cria uma regra polkit autorizando apenas o seu usuário a chamar `org.winplay.session` (agendar `BootNext` para o Windows e desmontar partições do winplay) sem precisar de senha todas as vezes.

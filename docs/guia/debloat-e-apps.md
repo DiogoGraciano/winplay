@@ -1,6 +1,8 @@
 # Debloat e aplicativos
 
-O winplay aplica o debloat de forma **declarativa e segura** durante a primeira entrada no Windows (`provision.ps1`), removendo apenas pacotes Appx opcionais e preservando tudo o que jogos, lojas e anti-cheats precisam.
+O **Winplay** aplica o debloat de forma **declarativa e segura** durante a primeira entrada no Windows (`provision.ps1`), removendo apenas pacotes Appx opcionais e preservando tudo o que jogos, lojas e anti-cheats precisam.
+
+![Perfis, selects e resumo ao vivo do debloat no Passo 5](/screenshots/assistente-05-debloat.png)
 
 ## Perfis de debloat (`debloat.perfil`)
 
@@ -40,7 +42,7 @@ O BattlEye e a maioria dos anti-cheats não dependem da Game Bar (`Microsoft.Xbo
 
 ## Lista branca protegida (nunca removida)
 
-Independentemente do perfil ou do que você colocar em `debloat.remover`, o winplay **nunca remove** os pacotes da lista branca (`templates/windows/debloat-keep.txt`):
+Independentemente do perfil ou do que você colocar em `debloat.remover`, o Winplay **nunca remove** os pacotes da lista branca (`templates/windows/debloat-keep.txt`):
 
 - **Microsoft Store e `winget`:** `Microsoft.DesktopAppInstaller`, `Microsoft.WindowsStore`, `Microsoft.StorePurchaseApp`, `Microsoft.Services.Store.Engagement*`
 - **Segurança:** `Microsoft.SecHealthUI`, `Microsoft.Windows.SecHealthUI` (Windows Security / Defender)
@@ -67,7 +69,7 @@ debloat:
 Na **GUI (Passo 5)**, **Manter** e **Remover também** são selects pesquisáveis (com opção de edição manual) e o cartão **Resumo do que o debloat vai fazer** calcula e mostra ao vivo a lista exata de pacotes removidos e mantidos antes de você avançar.
 
 ::: tip Conflito entre `manter` e `remover`
-Se o mesmo padrão aparecer em `manter` e em `remover`, o winplay emite um aviso no plano e **prevalece `manter`**. Padrões protegidos pela lista branca continuam protegidos mesmo que estejam em `remover`.
+Se o mesmo padrão aparecer em `manter` e em `remover`, o Winplay emite um aviso no plano e **prevalece `manter`**. Padrões protegidos pela lista branca continuam protegidos mesmo que estejam em `remover`.
 :::
 
 ## Instalando aplicativos (`apps`)

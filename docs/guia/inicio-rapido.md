@@ -29,8 +29,8 @@ $EDITOR ~/.config/winplay/winplay.yaml
 
 :::
 
-No **Assistente**:
-1. Escolha o disco alvo (o ideal é um SSD dedicado ou espaço livre não alocado).
+No [Assistente](/guia/interface-grafica):
+1. Escolha o disco alvo (o ideal é um SSD dedicado, espaço livre ou um disco de dados secundário).
 2. Escolha se vai criar uma `ESP nova` (recomendado em disco separado) ou reaproveitar a `ESP existente` (no mesmo disco do Linux).
 3. Clique em **Procurar ISO...** para selecionar sua ISO oficial do Windows 11 no gerenciador de arquivos e confira edição/idioma/teclado/fuso.
 4. Defina usuário local, opção de senha (pedida na hora da instalação ou vazia) e Wi-Fi opcional.
@@ -62,12 +62,12 @@ winplay install
 ```
 
 O que acontece agora:
-- O winplay pede as senhas marcadas como `prompt` (conta Windows e Wi-Fi opcional) — elas **nunca são gravadas no `winplay.yaml`**, vão apenas para o payload temporário e são removidas pelo Windows ao final do provisionamento.
+- O Winplay pede as senhas marcadas como `prompt` (conta Windows e Wi-Fi opcional) — elas **nunca são gravadas no `winplay.yaml`**, vão apenas para o payload temporário e são removidas pelo Windows ao final do provisionamento.
 - Você confirma no terminal a criação/formatação da partição alvo (digitando `GAMEWIN` em modos não destrutivos ou `APAGAR` quando houver perda de dados).
 - O agente `pkexec` solicita sua senha de administrador para particionar o disco via `winplay-helper`.
-- O winplay copia o WinPE e a imagem da ISO para a partição `WPSETUP`, verifica checksums e configura o `BootNext` UEFI para o próximo boot ser o WinPE.
+- O Winplay copia o WinPE e a imagem da ISO para a partição `WPSETUP`, verifica checksums e configura o `BootNext` UEFI para o próximo boot ser o WinPE.
 
-Ao final da Fase 4, reinicie o computador (ou use `winplay install --reboot` / o botão **Reiniciar agora** na GUI).
+Ao final da Fase 4, reinicie o computador (ou use `winplay install --reboot` / o botão **Reiniciar agora** na tela [Instalação](/guia/interface-grafica#_3-tela-instalacao)).
 
 ## Passo 5: Instalação automática (Fases 5 a 7 no WinPE e Windows)
 

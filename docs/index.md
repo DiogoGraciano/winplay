@@ -2,16 +2,19 @@
 layout: home
 
 hero:
-  name: winplay
+  name: Winplay
   text: Windows enxuto para jogos, gerenciado do Linux
   tagline: Instale um Windows 11 dedicado em bare metal diretamente do Linux e abra jogos com anti-cheat de kernel em um comando ou clique.
   image:
     src: /logo.svg
-    alt: winplay
+    alt: Winplay
   actions:
     - theme: brand
       text: Começar agora
       link: /guia/inicio-rapido
+    - theme: alt
+      text: Tour pela interface
+      link: /guia/interface-grafica
     - theme: alt
       text: Instalar no Linux
       link: /guia/instalacao

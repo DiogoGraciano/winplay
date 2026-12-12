@@ -1,6 +1,6 @@
 # Requisitos e diagnóstico
 
-Antes de preparar qualquer disco, rode o diagnóstico embutido pelo terminal ou pela aba **Diagnóstico** da GUI:
+Antes de preparar qualquer disco, rode o diagnóstico embutido pelo terminal ou pela tela **Diagnóstico** da interface gráfica:
 
 ```sh
 winplay doctor
@@ -11,6 +11,8 @@ Para uma saída estruturada em JSON:
 ```sh
 winplay doctor --json
 ```
+
+![Tela Diagnóstico do Winplay](/screenshots/04-diagnostico.png)
 
 ## Checagens de hardware e firmware
 
@@ -32,8 +34,8 @@ O `winplay doctor` (e o planejador do `winplay plan`) verificam automaticamente 
 
 Você precisa de uma imagem **ISO oficial do Windows 11 (x64)** — por exemplo, baixada diretamente do site da Microsoft (`Win11_24H2_BrazilianPortuguese_x64.iso` ou equivalente contendo `sources/install.wim` ou `sources/install.esd`).
 
-- A ISO permanece intacta no seu Linux; o winplay apenas a lê em espaço de usuário usando `7z` e `wimlib-imagex`.
-- No Assistente gráfico, assim que você escolhe a ISO, as edições e idiomas contidos nela são detectados automaticamente.
+- A ISO permanece intacta no seu Linux; o Winplay apenas a lê em espaço de usuário usando `7z` e `wimlib-imagex`.
+- No [Assistente gráfico](/guia/interface-grafica#_3-iso-e-edicao), assim que você escolhe a ISO, as edições e idiomas contidos nela são detectados automaticamente.
 
 ## Dependências de pacotes no Linux
 

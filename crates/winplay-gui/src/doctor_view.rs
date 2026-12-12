@@ -67,6 +67,16 @@ impl DoctorView {
         view
     }
 
+    #[cfg(test)]
+    pub fn new_demo(checks: Vec<Check>) -> Self {
+        Self {
+            checks,
+            loading: false,
+            fixing: false,
+            log: Vec::new(),
+        }
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;

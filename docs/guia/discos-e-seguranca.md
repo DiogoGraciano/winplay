@@ -1,6 +1,8 @@
 # Modos de disco e segurança
 
-Preservar seus dados do Linux é um requisito estrutural do winplay. Tanto o planejador (`winplay-core`) quanto o binário privilegiado (`winplay-helper`) aplicam checagens independentes antes de qualquer escrita.
+Preservar seus dados do Linux é um requisito estrutural do **Winplay**. Tanto o planejador (`winplay-core`) quanto o binário privilegiado (`winplay-helper`) aplicam checagens independentes antes de qualquer escrita.
+
+![Seleção de disco e desmontagem segura no Passo 1](/screenshots/assistente-01-disco.png)
 
 ## Caminhos estáveis obrigatórios
 
@@ -18,7 +20,7 @@ lsblk -o NAME,SIZE,MODEL,SERIAL,MOUNTPOINTS
 ## Os 3 modos de particionamento (`alvo.modo`)
 
 ### 1. `espaco-livre` (padrão e mais seguro)
-Cria as novas partições do winplay exclusivamente dentro de **espaço não alocado** (sem partição) já existente no disco escolhido, sem tocar em nenhuma partição Linux ou de dados que já esteja lá.
+Cria as novas partições do Winplay exclusivamente dentro de **espaço não alocado** (sem partição) já existente no disco escolhido, sem tocar em nenhuma partição Linux ou de dados que já esteja lá.
 
 - Exige `alvo.tamanho` (mínimo `64G`).
 - Funciona tanto num SSD dedicado quanto no mesmo disco do Linux (neste caso, com `alvo.esp: existente` para compartilhar a ESP do Linux).
@@ -26,13 +28,15 @@ Cria as novas partições do winplay exclusivamente dentro de **espaço não alo
 ### 2. `particao-existente`
 Reaproveita uma partição pré-existente informada em `alvo.particao` (`/dev/disk/by-partuuid/...`) para virar a `GAMEWIN` (NTFS) onde o Windows será instalado. As partições auxiliares menores (`WPSETUP`, `MSR` e eventualmente `ESP`/`GAMES`) ainda precisam de espaço livre no disco.
 
-- Por segurança, o winplay **recusa** formatar a partição se o `wipefs` detectar qualquer assinatura de sistema de arquivos anterior — a menos que você passe explicitamente `--wipe` (ou marque **Apagar a assinatura da partição existente** na revisão da GUI) e confirme digitando `APAGAR`.
+- Por segurança, o Winplay **recusa** formatar a partição se o `wipefs` detectar qualquer assinatura de sistema de arquivos anterior — a menos que você passe explicitamente `--wipe` (ou marque **Apagar a assinatura da partição existente** na revisão da GUI) e confirme digitando `APAGAR`.
 
 ### 3. `disco-inteiro`
 Apaga toda a tabela GPT do disco alvo (`sgdisk --zap-all`) e recria tudo do zero para o Windows.
 
 - Exige `alvo.esp: nova` (já que o disco inteiro será zerado).
 - Exige confirmação explícita digitando `APAGAR`.
+
+![Confirmação da formatação no Passo 8](/screenshots/assistente-08-confirmacao.png)
 
 #### E se o disco secundário tiver partições montadas?
 
@@ -55,7 +59,7 @@ Essa regra é imposta em código tanto no usuário (`winplay-core`) quanto no ro
 
 ## ESP: `nova` vs `existente`
 
-| Opção | Quando usar | O que o winplay faz |
+| Opção | Quando usar | O que o Winplay faz |
 |---|---|---|
 | `esp: nova` | SSD secundário só para o Windows (recomendado) | Cria uma partição EFI FAT32 de **300 MiB** no próprio disco do Windows. Nenhuma alteração é feita no disco do Linux. |
 | `esp: existente` | Windows no mesmo disco físico do Linux | Usa a ESP existente do disco (exige pelo menos **64 MiB** livres). Escreve somente em `\EFI\Microsoft` e faz backup único de `\EFI\Boot\bootx64.efi` para evitar que o Windows quebre o fallback de boot do Linux. |
@@ -74,4 +78,4 @@ Se a ESP existente já tiver outro Windows (`\EFI\Microsoft\Boot\bootmgfw.efi`),
 
 Toda partição criada (exceto a `MSR`) recebe um arquivo marcador oculto `.winplay-marker.json` com o `install_id` da instalação e o papel da partição. Tanto a montagem durante o uso quanto o `winplay uninstall` conferem esse marcador antes de tocar em qualquer partição:
 
-- `winplay uninstall` remove **apenas** as entradas de boot do winplay/Windows e as partições que exibem o marcador da sua instalação (nunca apaga uma ESP `existente` nem uma partição `biblioteca` pré-existente).
+- `winplay uninstall` remove **apenas** as entradas de boot do Winplay/Windows e as partições que exibem o marcador da sua instalação (nunca apaga uma ESP `existente` nem uma partição `biblioteca` pré-existente).

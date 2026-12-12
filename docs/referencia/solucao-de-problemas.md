@@ -67,7 +67,7 @@ Isso normalmente acontece em notebooks e placas Intel com **Intel VMD / RST** ha
 
 ## A hora fica errada no Windows ou no Linux após alternar sistemas
 
-O winplay configura o Windows para ler o relógio da placa-mãe em **UTC**. Se o seu Linux ainda estiver configurado para hora local:
+O **Winplay** configura o Windows para ler o relógio da placa-mãe em **UTC**. Se o seu Linux ainda estiver configurado para hora local:
 
 ```sh
 sudo timedatectl set-local-rtc 0
@@ -96,7 +96,7 @@ winplay doctor --fix
   winplay status --windows
   ```
   Após finalizar na Fase 8, os logs coletados também ficam copiados em `~/.local/state/winplay/logs/`.
-- **Remover completamente o Windows instalado pelo winplay:**
+- **Remover completamente o Windows instalado pelo Winplay:**
   ```sh
   winplay uninstall
   ```

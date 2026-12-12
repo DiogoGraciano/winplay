@@ -249,6 +249,19 @@ impl Wizard {
             form.iso.clear();
             load_note = Some(tf("wizard.load_failed", &[("error", &note)]));
         }
+        let mut wizard = Self::build_with_form(base, form, loaded_hash, load_note, window, cx);
+        wizard.refresh_system(window, cx);
+        wizard
+    }
+
+    fn build_with_form(
+        base: Config,
+        form: FormValues,
+        loaded_hash: Option<String>,
+        load_note: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let inputs = Inputs {
             disco: input(window, cx, t("ph.disco"), &form.disco, false),
             particao: input(window, cx, t("ph.particao"), &form.particao, false),
@@ -616,7 +629,7 @@ impl Wizard {
             lib_particao: lib_particao_custom,
         };
 
-        let mut wizard = Self {
+        Self {
             step: Step::Disco,
             form,
             base,
@@ -642,9 +655,71 @@ impl Wizard {
             _confirm_sub: None,
             request: None,
             started: false,
+        }
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_demo(
+        base: Config,
+        form: FormValues,
+        disks: Vec<DiskEntry>,
+        iso_editions: Vec<String>,
+        iso_languages: Vec<String>,
+        plan: Plan,
+        plan_text: String,
+        options: PlanOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut wizard = Self::build_with_form(base, form, None, None, window, cx);
+        wizard.disks = disks;
+        wizard.iso_editions = iso_editions;
+        wizard.iso_languages = iso_languages;
+        wizard.options = options;
+        wizard.plan = PlanState::Ready {
+            plan: Box::new(plan),
+            text: plan_text,
         };
-        wizard.refresh_system(window, cx);
+        wizard.refresh_partition_selects(window, cx);
+        wizard.apply_iso_selects(window, cx);
         wizard
+    }
+
+    #[cfg(test)]
+    pub fn set_demo_target(
+        &mut self,
+        disco: &str,
+        modo: Modo,
+        unmount_disk: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.form.disco = disco.to_string();
+        self.form.modo = modo;
+        self.options.unmount_disk = unmount_disk;
+        self.inputs
+            .disco
+            .update(cx, |s, cx| s.set_value(disco.to_string(), window, cx));
+        self.refresh_partition_selects(window, cx);
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn set_demo_step(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        self.overwrite_pending = false;
+        self.step = Step::at(index);
+        if self.step == Step::Confirmacao {
+            if let PlanState::Ready { plan, .. } = &self.plan {
+                let p = (**plan).clone();
+                self.confirm = Some(cx.new(|cx| ConfirmView::new(p, window, cx)));
+            }
+        } else {
+            self.confirm = None;
+            self._confirm_sub = None;
+        }
+        cx.notify();
     }
 
     pub fn take_request(&mut self) -> Option<StartRequest> {

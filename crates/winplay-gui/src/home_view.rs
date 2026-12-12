@@ -40,6 +40,15 @@ impl HomeView {
         view
     }
 
+    #[cfg(test)]
+    pub fn new_demo(state: Option<State>, checks: Vec<Check>) -> Self {
+        Self {
+            state: Some(Ok(state)),
+            checks: Some(checks),
+            loading: false,
+        }
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;

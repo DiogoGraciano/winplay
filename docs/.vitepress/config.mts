@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 export default defineConfig({
   base: '/winplay/',
   lang: 'pt-BR',
-  title: 'winplay',
+  title: 'Winplay',
   description: 'Instale e abra um Windows 11 enxuto para jogos a partir do Linux',
   srcExclude: ['spec.md'],
   cleanUrls: true,
@@ -17,7 +17,7 @@ export default defineConfig({
 
   themeConfig: {
     logo: '/logo.svg',
-    siteTitle: 'winplay',
+    siteTitle: 'Winplay',
 
     search: {
       provider: 'local',
@@ -50,16 +50,16 @@ export default defineConfig({
       {
         text: 'Começando',
         items: [
-          { text: 'O que é o winplay', link: '/guia/o-que-e' },
+          { text: 'O que é o Winplay', link: '/guia/o-que-e' },
           { text: 'Requisitos e diagnóstico', link: '/guia/requisitos' },
           { text: 'Instalação no Linux', link: '/guia/instalacao' },
           { text: 'Início rápido', link: '/guia/inicio-rapido' },
         ],
       },
       {
-        text: 'Usando o winplay',
+        text: 'Usando o Winplay',
         items: [
-          { text: 'Interface gráfica (Assistente)', link: '/guia/interface-grafica' },
+          { text: 'Interface gráfica (Tela a tela)', link: '/guia/interface-grafica' },
           { text: 'Modos de disco e segurança', link: '/guia/discos-e-seguranca' },
           { text: 'Debloat e aplicativos', link: '/guia/debloat-e-apps' },
           { text: 'Jogos, Steam e biblioteca', link: '/guia/jogos-e-steam' },
@@ -87,7 +87,7 @@ export default defineConfig({
 
     footer: {
       message: 'Distribuído sob a licença MIT.',
-      copyright: 'winplay — Linux → Windows em bare metal para jogos',
+      copyright: 'Winplay — Linux → Windows em bare metal para jogos',
     },
 
     docFooter: {

@@ -1,6 +1,6 @@
 # Arquivo winplay.yaml
 
-Por padrão, o winplay lê `~/.config/winplay/winplay.yaml` (respeitando `$XDG_CONFIG_HOME`). Campos desconhecidos são **rejeitados** para evitar erros silenciosos de digitação.
+Por padrão, o **Winplay** lê `~/.config/winplay/winplay.yaml` (respeitando `$XDG_CONFIG_HOME`). Campos desconhecidos são **rejeitados** para evitar erros silenciosos de digitação.
 
 ## Exemplo completo
 

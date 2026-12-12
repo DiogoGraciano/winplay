@@ -1,6 +1,6 @@
 # Arquitetura e segurança
 
-Esta página resume como o winplay separa responsabilidades entre espaço de usuário, helpers privilegiados e scripts de provisionamento no Windows. Para a especificação técnica detalhada de projeto, consulte [docs/spec.md](https://github.com/DiogoGraciano/winplay/blob/main/docs/spec.md) no repositório.
+Esta página resume como o **Winplay** separa responsabilidades entre espaço de usuário, helpers privilegiados e scripts de provisionamento no Windows. Para a especificação técnica detalhada de projeto, consulte [docs/spec.md](https://github.com/DiogoGraciano/winplay/blob/main/docs/spec.md) no repositório.
 
 ## Visão geral dos módulos
 
@@ -47,10 +47,10 @@ Os binários `winplay` e `winplay-gui` recusam rodar como root. Toda ação que 
 O `winplay-helper` não confia em arquivos gravados no `$HOME` do usuário (`state.json` ou `winplay.yaml`):
 
 - Em `Partition`, exige que a operação recebida no `argv` coincida com a tag JSON do `stdin`, verifica que a tabela GPT do disco não mudou entre o `plan` e a execução (`ptuuid`, setores e partições), recusa discos de sistema e só desmonta pontos de montagem não críticos de dados se `unmount_disk` tiver sido explicitamente autorizado.
-- Em `Mount`, `Umount`, `BootNext` e `DeletePartition`, confere o registro próprio e os marcadores `.winplay-marker.json` gravados nas partições do winplay.
+- Em `Mount`, `Umount`, `BootNext` e `DeletePartition`, confere o registro próprio e os marcadores `.winplay-marker.json` gravados nas partições do Winplay.
 
 ### 3. Proteção à inicialização do Linux
-- Antes de armar o WinPE ou o Windows, o winplay salva a `BootOrder` original em `state.json`.
+- Antes de armar o WinPE ou o Windows, o Winplay salva a `BootOrder` original em `state.json`.
 - A alternância usa `BootNext` (entrada de **uso único** para o próximo boot), mantendo o Linux em primeiro lugar na `BootOrder`. Se o Windows cair ou for desligado à força, o próximo boot volta automaticamente para o Linux.
 - No modo `esp: existente`, apenas `\EFI\Microsoft` é tocado e `\EFI\Boot\bootx64.efi` recebe backup único para ser restaurado no `uninstall`.
 

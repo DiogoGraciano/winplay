@@ -53,3 +53,10 @@
 .VPFeature:hover {
   border-color: var(--vp-c-brand-1);
 }
+
+.vp-doc img {
+  border-radius: 12px;
+  border: 1px solid var(--vp-c-border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  margin: 16px 0;
+}

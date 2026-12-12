@@ -91,6 +91,37 @@ impl AppView {
         }
     }
 
+    #[cfg(test)]
+    pub fn new_demo(
+        start: Screen,
+        home: Entity<HomeView>,
+        wizard: Entity<Wizard>,
+        install: Entity<InstallView>,
+        games: Entity<GamesView>,
+        doctor: Entity<DoctorView>,
+    ) -> Self {
+        Self {
+            screen: start,
+            home,
+            wizard,
+            install,
+            games,
+            doctor,
+            _subs: Vec::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_screen_static(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        self.screen = screen;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn wizard(&self) -> &Entity<Wizard> {
+        &self.wizard
+    }
+
     pub fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.screen = screen;
         match screen {

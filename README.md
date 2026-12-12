@@ -1,6 +1,6 @@
-<img src="assets/icon.svg" width="64" height="64" alt="Logo do winplay">
+<img src="assets/icon.svg" width="64" height="64" alt="Logo do Winplay">
 
-# winplay
+# Winplay
 
 [![CI](https://github.com/DiogoGraciano/winplay/actions/workflows/ci.yml/badge.svg)](https://github.com/DiogoGraciano/winplay/actions/workflows/ci.yml)
 [![Docs](https://github.com/DiogoGraciano/winplay/actions/workflows/docs.yml/badge.svg)](https://diogograciano.github.io/winplay/)
@@ -9,7 +9,9 @@
 
 Ferramenta para Linux (CLI e interface gráfica em GPUI) que instala, a partir do próprio Linux, um Windows 11 enxuto dedicado a jogos em **bare metal** e abre um jogo nesse Windows com um comando ou um clique. Feita para jogos com anti-cheat de kernel que não rodam no Proton nem em máquina virtual.
 
-📖 **Documentação completa online:** **[https://diogograciano.github.io/winplay/](https://diogograciano.github.io/winplay/)**
+📖 **Documentação completa online:** **[https://diogograciano.github.io/winplay/](https://diogograciano.github.io/winplay/)** · Veja o **[tour tela a tela da interface gráfica](https://diogograciano.github.io/winplay/guia/interface-grafica)**.
+
+![Tela Início do Winplay](docs/public/screenshots/01-inicio.png)
 
 ## Destaques
 
@@ -56,7 +58,7 @@ winplay play pubg            # reinicia/hiberna no Windows, abre o jogo e retorn
 | `winplay play <jogo>` / `winplay windows` | reinicia (ou hiberna) no Windows e abre o jogo (ou só o Windows); o Windows volta para o Linux quando o jogo fecha (`--agora` pula a contagem de 5 s) |
 | `winplay sync [jogo]` | baixa jogos pela Steam no Linux, na biblioteca compartilhada (`--login <usuario>` uma vez) |
 | `winplay shortcuts` | cria os atalhos `.desktop` dos jogos |
-| `winplay uninstall` | remove as entradas de boot e só as partições que o winplay criou |
+| `winplay uninstall` | remove as entradas de boot e só as partições que o Winplay criou |
 | `winplay doctor` | confere dependências, UEFI, ordem de boot, TPM 2.0, Secure Boot, CPU, Intel VMD, relógio e Vulkan (`--fix` instala a regra polkit do play sem senha; `--json` sai em JSON) |
 | `winplay-gui` | as mesmas operações numa interface gráfica GPUI (`--assistente`, `--config <arquivo>`) |
 
@@ -66,7 +68,7 @@ As operações de root passam por dois helpers instalados em `/usr/lib/winplay`,
 
 - Site oficial (GitHub Pages): [https://diogograciano.github.io/winplay/](https://diogograciano.github.io/winplay/)
   - [Instalação no Linux](https://diogograciano.github.io/winplay/guia/instalacao) · [Início rápido](https://diogograciano.github.io/winplay/guia/inicio-rapido)
-  - [Interface gráfica](https://diogograciano.github.io/winplay/guia/interface-grafica) · [Discos e segurança](https://diogograciano.github.io/winplay/guia/discos-e-seguranca) · [Debloat e apps](https://diogograciano.github.io/winplay/guia/debloat-e-apps)
+  - [Interface gráfica (Tela a tela)](https://diogograciano.github.io/winplay/guia/interface-grafica) · [Discos e segurança](https://diogograciano.github.io/winplay/guia/discos-e-seguranca) · [Debloat e apps](https://diogograciano.github.io/winplay/guia/debloat-e-apps)
   - [Comandos](https://diogograciano.github.io/winplay/referencia/comandos) · [Configuração `winplay.yaml`](https://diogograciano.github.io/winplay/referencia/configuracao) · [Solução de problemas](https://diogograciano.github.io/winplay/referencia/solucao-de-problemas)
 - Especificação técnica completa: [docs/spec.md](docs/spec.md)
 - Para rodar o site VitePress localmente:
@@ -79,7 +81,7 @@ As operações de root passam por dois helpers instalados em `/usr/lib/winplay`,
 Os marcos M0 a M6 da spec estão implementados. O que já foi validado de verdade:
 
 - leitura da ISO e preparação da partição de instalação com uma ISO real do Windows 11;
-- particionamento, marcadores e uninstall num disco de loop, como root, sem mudar nenhum byte fora das partições do winplay;
+- particionamento, marcadores e uninstall num disco de loop, como root, sem mudar nenhum byte fora das partições do Winplay;
 - numa VM QEMU com UEFI e TPM 2.0, sem nenhuma interação: WinPE, `deploy.cmd`, aplicação da imagem, `bcdboot`, specialize, OOBE e as 14 etapas do `provision.ps1` (login automático, debloat, winget e apps, tarefas, limpeza dos segredos);
 - na mesma VM, a sessão de jogo do lado Windows: o launcher lê a sessão, espera o "jogo" fechar, mostra o aviso de 30 s e reinicia.
 

@@ -89,7 +89,7 @@ cargo build --release --locked
 sudo PREFIX=/usr packaging/install.sh
 ```
 
-Para testar sem instalar tudo, lembre-se de que comandos que apenas leem o sistema (como `winplay plan` ou `winplay doctor`) funcionam direto via `cargo run -p winplay-cli -- doctor`, enquanto operações com root (`install`, `play`, `uninstall`) exigem que os helpers estejam em `/usr/lib/winplay`.
+Para testar sem instalar tudo, lembre-se de que comandos que apenas leem o sistema (como `winplay plan` ou `winplay doctor`) funcionam direto via `cargo run -p winplay-cli -- doctor`, enquanto operações com root (`install`, `play`, `uninstall`) exigem que os helpers do Winplay estejam em `/usr/lib/winplay`.
 
 ## Verificando o download (SHA-256)
 
