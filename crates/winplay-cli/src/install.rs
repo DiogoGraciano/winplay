@@ -95,12 +95,14 @@ pub fn install(config_path: &Path, args: &InstallArgs) -> Result<ExitCode> {
     }
     match state.fase {
         Fase::Particionado => {
+            winplay_core::helper::ensure_installed(installer.env, &progress)?;
             let secrets = ask_secrets(&config)?;
             installer.prepare(&mut state, &config, &secrets)?;
             installer.arm(&mut state)?;
             armed(args)
         }
         Fase::Preparado => {
+            winplay_core::helper::ensure_installed(installer.env, &progress)?;
             installer.arm(&mut state)?;
             armed(args)
         }
@@ -111,7 +113,10 @@ pub fn install(config_path: &Path, args: &InstallArgs) -> Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
-        _ => resume(config_path, &installer, &mut state, args),
+        _ => {
+            winplay_core::helper::ensure_installed(installer.env, &progress)?;
+            resume(config_path, &installer, &mut state, args)
+        }
     }
 }
 
@@ -208,6 +213,7 @@ fn fresh_install(
             return Ok(ExitCode::from(1));
         }
     };
+    winplay_core::helper::ensure_installed(installer.env, &progress)?;
     let secrets = ask_secrets(config)?;
     installer.start(&confirmed, config, config_hash(config_path), &secrets)?;
     armed(args)

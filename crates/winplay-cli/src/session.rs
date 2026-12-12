@@ -124,7 +124,14 @@ pub fn doctor_fix() -> Result<()> {
     let helper = Helper::new(&SystemExecutor);
     let store = StateStore::new(StateStore::default_dir());
     let user = std::env::var("USER").unwrap_or_default();
-    doctor::fix(&helper, &store, &user, &|event| match event {
+    let env = Env {
+        exec: &SystemExecutor,
+        host: &RealHost,
+    };
+    doctor::fix(env, &helper, &store, &user, &|event| match event {
+        FixEvent::InstallingHelpers => {
+            println!("- instalando helpers privilegiados em /usr/lib/winplay");
+        }
         FixEvent::InstallingPolkitRule { user } => {
             println!("- instalando a regra polkit para `{user}` (play sem senha)");
         }

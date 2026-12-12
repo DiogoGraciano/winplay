@@ -24,7 +24,10 @@ pub fn apply_fix(progress: &dyn Fn(&str)) -> Result<(), String> {
     let helper = Helper::new(&EXEC);
     let st = store();
     let user = std::env::var("USER").unwrap_or_default();
-    doctor::fix(&helper, &st, &user, &|event| match event {
+    doctor::fix(env(), &helper, &st, &user, &|event| match event {
+        FixEvent::InstallingHelpers => {
+            progress(t("doctor.fix.helpers"));
+        }
         FixEvent::InstallingPolkitRule { user } => {
             progress(&tf("doctor.fix.polkit", &[("user", &user)]));
         }
@@ -45,7 +48,7 @@ pub fn apply_fix(progress: &dyn Fn(&str)) -> Result<(), String> {
 
 /// Checagens que o `--fix` resolve.
 pub fn is_fixable(check: &Check) -> bool {
-    check.status != Status::Ok && matches!(check.id, "polkit" | "boot_order")
+    check.status != Status::Ok && matches!(check.id, "helpers" | "polkit" | "boot_order")
 }
 
 pub struct DoctorView {

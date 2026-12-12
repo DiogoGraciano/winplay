@@ -148,6 +148,8 @@ impl InstallView {
                     let snapshot = st.load().ok().flatten();
                     emit((line.to_string(), snapshot));
                 };
+                winplay_core::helper::ensure_installed(env(), &progress)
+                    .map_err(|e| e.to_string())?;
                 let installer = Installer {
                     env: env(),
                     helper: &helper,
@@ -209,6 +211,8 @@ impl InstallView {
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| t("install.no_install").to_string())?;
                 let helper = Helper::new(&EXEC);
+                winplay_core::helper::ensure_installed(env(), progress)
+                    .map_err(|e| e.to_string())?;
                 let installer = Installer {
                     env: env(),
                     helper: &helper,
@@ -308,6 +312,8 @@ impl InstallView {
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| t("install.no_install").to_string())?;
                 let helper = Helper::new(&EXEC);
+                winplay_core::helper::ensure_installed(env(), progress)
+                    .map_err(|e| e.to_string())?;
                 let installer = Installer {
                     env: env(),
                     helper: &helper,

@@ -33,17 +33,19 @@ O AppImage funciona em qualquer distro Linux `x86_64` com FUSE e as ferramentas 
 chmod +x winplay-*-x86_64.AppImage
 ```
 
-2. **Instale os helpers privilegiados no sistema uma única vez:**
+2. **Execute normalmente:** na primeira instalação (ou ao clicar em **Corrigir** no **Diagnóstico** / rodar `winplay doctor --fix`), o **Winplay** detecta automaticamente que os helpers ainda não estão em `/usr/lib/winplay`, pede sua senha via `pkexec` e os instala para você.
+
+Se preferir instalar os helpers antes manualmente (uma única vez):
 
 ```sh
 ./winplay-*-x86_64.AppImage --install-helpers
 ```
 
-::: info Por que esse passo é obrigatório no AppImage?
-Um AppImage roda montado em um caminho temporário do usuário (`/tmp/.mount_...`). Por segurança, o `polkit` exige que os binários alvo de `org.freedesktop.policykit.exec.path` estejam em caminhos fixos de root (`/usr/lib/winplay/winplay-helper` e `/usr/lib/winplay/winplay-helper-session`) e a política em `/usr/share/polkit-1/actions/org.winplay.policy`. O comando `--install-helpers` pede a senha uma vez via `pkexec` e copia apenas esses 3 arquivos.
+::: info Por que os helpers ficam em `/usr/lib/winplay`?
+Um AppImage roda montado em um caminho temporário do usuário (`/tmp/.mount_...` via FUSE). Por segurança, o `polkit` exige que os binários alvo de `org.freedesktop.policykit.exec.path` estejam em caminhos fixos de root (`/usr/lib/winplay/winplay-helper` e `/usr/lib/winplay/winplay-helper-session`) e a política em `/usr/share/polkit-1/actions/org.winplay.policy`. Tanto o botão **Corrigir**, quanto a tela **Instalação** e o comando `--install-helpers` copiam apenas esses 3 arquivos para um diretório temporário comum e instalam via `pkexec`.
 :::
 
-3. Use normalmente:
+3. Uso pelo terminal com o AppImage:
    - **Interface gráfica:** `./winplay-*-x86_64.AppImage` (ou com `--assistente` / `--config <arquivo>`)
    - **CLI via AppImage:** `./winplay-*-x86_64.AppImage --cli doctor` (qualquer subcomando do `winplay` após `--cli`)
 

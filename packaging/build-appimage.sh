@@ -25,6 +25,7 @@ cat > "$APPDIR/AppRun" <<'EOF'
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HERE/usr/bin:$PATH"
+export WINPLAY_BUNDLED_DIR="$HERE"
 
 case "${1:-}" in
   --cli)
@@ -33,16 +34,25 @@ case "${1:-}" in
     ;;
   --install-helpers)
     # Os helpers precisam estar em /usr/lib/winplay como root e a ação polkit
-    # em /usr/share/polkit-1/actions/ (um AppImage montado em /tmp não pode ser
-    # alvo do pkexec). Este comando instala só esses 3 arquivos no sistema.
-    exec pkexec /bin/sh -eu -c '
+    # em /usr/share/polkit-1/actions/ (um AppImage montado em /tmp pelo FUSE
+    # não pode ser lido pelo root diretamente). Copiamos para um estágio fora
+    # do FUSE antes de chamar o pkexec.
+    STAGE=$(mktemp -d /tmp/winplay-helpers.XXXXXX)
+    trap 'rm -rf "$STAGE"' EXIT
+    chmod 755 "$STAGE"
+    cp "$HERE/usr/lib/winplay/winplay-helper" "$STAGE/winplay-helper"
+    cp "$HERE/usr/lib/winplay/winplay-helper-session" "$STAGE/winplay-helper-session"
+    cp "$HERE/usr/share/polkit-1/actions/org.winplay.policy" "$STAGE/org.winplay.policy"
+    chmod 755 "$STAGE/winplay-helper" "$STAGE/winplay-helper-session"
+    chmod 644 "$STAGE/org.winplay.policy"
+    pkexec /bin/sh -eu -c '
       install -Dm755 "$1" /usr/lib/winplay/winplay-helper
       install -Dm755 "$2" /usr/lib/winplay/winplay-helper-session
       install -Dm644 "$3" /usr/share/polkit-1/actions/org.winplay.policy
     ' -- \
-      "$HERE/usr/lib/winplay/winplay-helper" \
-      "$HERE/usr/lib/winplay/winplay-helper-session" \
-      "$HERE/usr/share/polkit-1/actions/org.winplay.policy"
+      "$STAGE/winplay-helper" \
+      "$STAGE/winplay-helper-session" \
+      "$STAGE/org.winplay.policy"
     ;;
   *)
     exec "$HERE/usr/bin/winplay-gui" "$@"

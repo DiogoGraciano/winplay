@@ -13,11 +13,11 @@
 
 ---
 
-## O AppImage pede ajuda ou falha no `pkexec`
+## Helpers privilegiados ausentes (`/usr/lib/winplay/winplay-helper`)
 
-**Sintoma:** erros ao particionar, montar ou reiniciar usando o `.AppImage`.
+**Sintoma:** mensagem informando que os helpers não estão em `/usr/lib/winplay` ou erro ao rodar via AppImage / `cargo run`.
 
-Você precisa instalar uma vez os helpers em `/usr/lib/winplay` e a policy polkit do sistema:
+O **Winplay** agora instala os helpers automaticamente via `pkexec` ao iniciar a instalação ou ao clicar em **Corrigir** na tela **Diagnóstico** (equivalente a `winplay doctor --fix`). Se usar o `.AppImage` e preferir instalar manualmente de antemão:
 
 ```sh
 ./winplay-*-x86_64.AppImage --install-helpers

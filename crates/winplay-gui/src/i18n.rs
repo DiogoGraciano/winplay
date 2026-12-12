@@ -72,6 +72,10 @@ const PT_BR: &[(&str, &str)] = &[
     ("doctor.loading", "Verificando..."),
     ("doctor.hint", "Dica: {hint}"),
     (
+        "doctor.fix.helpers",
+        "instalando helpers privilegiados em /usr/lib/winplay",
+    ),
+    (
         "doctor.fix.polkit",
         "instalando a regra polkit para `{user}` (jogar sem senha)",
     ),

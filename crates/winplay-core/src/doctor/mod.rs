@@ -149,6 +149,7 @@ pub const SECURE_BOOT_VAR: &str =
 pub fn run(env: Env<'_>) -> Vec<Check> {
     let mut checks = dependencies(env);
     checks.extend([
+        helpers(env),
         uefi(env),
         boot_order(env),
         tpm(env),
@@ -159,6 +160,27 @@ pub fn run(env: Env<'_>) -> Vec<Check> {
         vulkan(env),
     ]);
     checks
+}
+
+pub fn helpers(env: Env<'_>) -> Check {
+    let title = "helpers privilegiados";
+    let missing = crate::helper::missing_system_files(env.host);
+    if missing.is_empty() {
+        Check::new(
+            "helpers",
+            title,
+            Status::Ok,
+            "/usr/lib/winplay e ação polkit instalados",
+        )
+    } else {
+        Check::new(
+            "helpers",
+            title,
+            Status::Erro,
+            format!("faltam: {}", missing.join(", ")),
+        )
+        .hint("clique em \"Corrigir\" no Diagnóstico ou rode `winplay doctor --fix` (ou instale pelo pacote .deb)")
+    }
 }
 
 pub fn dependencies(env: Env<'_>) -> Vec<Check> {
@@ -446,18 +468,24 @@ pub enum FixError {
 /// Etapas emitidas por [`fix`] para CLI e GUI exibirem progresso no próprio formato/idioma.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FixEvent {
+    InstallingHelpers,
     InstallingPolkitRule { user: String },
     RestoringBootOrder,
     BootOrderRestored { order: Vec<u16> },
 }
 
-/// `doctor --fix`: instala a regra polkit do `play` sem senha e restaura a `BootOrder` salva.
+/// `doctor --fix`: garante helpers instalados, instala a regra polkit do `play` sem senha e restaura a `BootOrder` salva.
 pub fn fix(
+    env: Env<'_>,
     helper: &crate::helper::Helper<'_>,
     store: &crate::state::StateStore,
     user: &str,
     on_event: &dyn Fn(FixEvent),
 ) -> Result<(), FixError> {
+    if !crate::helper::missing_system_files(env.host).is_empty() {
+        on_event(FixEvent::InstallingHelpers);
+    }
+    let _ = crate::helper::ensure_installed(env, &|_| {})?;
     on_event(FixEvent::InstallingPolkitRule {
         user: user.to_string(),
     });

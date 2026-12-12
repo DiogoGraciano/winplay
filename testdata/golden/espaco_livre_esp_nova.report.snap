@@ -2,7 +2,7 @@
 source: crates/winplay-core/tests/plan.rs
 expression: value
 ---
-Plano do winplay (nada foi escrito)
+Plano do Winplay (nada foi escrito)
 install_id: 00000000-0000-0000-0000-000000000001
 modo: espaco-livre, ESP: nova
 

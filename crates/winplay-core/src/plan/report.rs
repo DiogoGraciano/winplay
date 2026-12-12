@@ -22,7 +22,7 @@ pub fn render_text(plan: &Plan) -> String {
 }
 
 fn render(plan: &Plan, s: &mut String) -> std::fmt::Result {
-    writeln!(s, "Plano do winplay (nada foi escrito)")?;
+    writeln!(s, "Plano do Winplay (nada foi escrito)")?;
     writeln!(s, "install_id: {}", plan.install_id)?;
     writeln!(
         s,

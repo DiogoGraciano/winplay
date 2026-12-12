@@ -181,6 +181,13 @@ fn demo_state(fase: Fase) -> State {
 fn demo_checks(polkit_ok: bool) -> Vec<Check> {
     let mut checks = vec![
         Check {
+            id: "helpers",
+            title: "helpers privilegiados".into(),
+            status: Status::Ok,
+            detail: "/usr/lib/winplay e ação polkit instalados".into(),
+            hint: None,
+        },
+        Check {
             id: "uefi",
             title: "firmware UEFI".into(),
             status: Status::Ok,

@@ -3,13 +3,13 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!-- Ações dos helpers do winplay (spec, seção 11). -->
 <policyconfig>
-  <vendor>winplay</vendor>
+  <vendor>Winplay</vendor>
 
   <action id="org.winplay.helper">
-    <description>Particionar e configurar o boot para o Windows do winplay</description>
-    <description xml:lang="pt_BR">Particionar e configurar o boot para o Windows do winplay</description>
-    <message>O winplay precisa de permissão de administrador para mexer em partições e no boot UEFI</message>
-    <message xml:lang="pt_BR">O winplay precisa de permissão de administrador para mexer em partições e no boot UEFI</message>
+    <description>Particionar e configurar o boot para o Windows do Winplay</description>
+    <description xml:lang="pt_BR">Particionar e configurar o boot para o Windows do Winplay</description>
+    <message>O Winplay precisa de permissão de administrador para mexer em partições e no boot UEFI</message>
+    <message xml:lang="pt_BR">O Winplay precisa de permissão de administrador para mexer em partições e no boot UEFI</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -20,10 +20,10 @@
   </action>
 
   <action id="org.winplay.session">
-    <description>Reiniciar no Windows do winplay</description>
-    <description xml:lang="pt_BR">Reiniciar no Windows do winplay</description>
-    <message>O winplay precisa agendar o boot no Windows</message>
-    <message xml:lang="pt_BR">O winplay precisa agendar o boot no Windows</message>
+    <description>Reiniciar no Windows do Winplay</description>
+    <description xml:lang="pt_BR">Reiniciar no Windows do Winplay</description>
+    <message>O Winplay precisa agendar o boot no Windows</message>
+    <message xml:lang="pt_BR">O Winplay precisa agendar o boot no Windows</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

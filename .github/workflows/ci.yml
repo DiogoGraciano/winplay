@@ -127,7 +127,7 @@ jobs:
             EXTRA_ARGS=(--generate-notes)
           else
             TAG="latest"
-            TITLE="winplay (latest)"
+            TITLE="Winplay (latest)"
             NOTES=$(cat <<EOF
           Build automático da branch \`main\` (commit \`${GITHUB_SHA::7}\`).
 
